@@ -67,9 +67,39 @@ public final class LocalContextDocumentLoader implements DocumentLoader {
     /** Bundled bytes for a well-known or conventional classpath context, or null when there are none. */
     static byte[] localBytes(URI url) throws JsonLdError {
         String known = WELL_KNOWN_CONTEXTS.get(url.toString());
-        if (known != null) return readClasspath(known);
+        if (known != null) {
+            byte[] raw = readClasspath(known);
+            return known.endsWith("w3c.credential.v2.json") && raw != null ? goCompatibleV2(raw) : raw;
+        }
         Optional<String> conventional = toConventionalClasspathPath(url);
         return conventional.isPresent() ? readClasspath(conventional.get()) : null;
+    }
+
+    /**
+     * json-gold (Go) applies a term's scoped context before it reads the term's {@code @container} and
+     * {@code @type}, so v2's {@code VerifiablePresentation.verifiableCredential} ({@code @container: @graph},
+     * {@code @type: @id}, {@code @context: null}) loses both there: an embedded VC lands in the default graph
+     * and a JWT string is a plain literal. Titanium keeps them, so the same VP canonicalizes differently and a
+     * Go-signed VP fails here (and the reverse). Dropping the two keys reproduces Go's result (the TypeScript SDK
+     * does the same).
+     */
+    @SuppressWarnings("unchecked")
+    private static byte[] goCompatibleV2(byte[] raw) throws JsonLdError {
+        try {
+            com.fasterxml.jackson.databind.ObjectMapper om = new com.fasterxml.jackson.databind.ObjectMapper();
+            Map<String, Object> root = om.readValue(raw, new com.fasterxml.jackson.core.type.TypeReference<>() {
+            });
+            Map<String, Object> ctx = (Map<String, Object>) root.get("@context");
+            Map<String, Object> vp = (Map<String, Object>) ctx.get("VerifiablePresentation");
+            Map<String, Object> vpCtx = (Map<String, Object>) vp.get("@context");
+            Map<String, Object> term = (Map<String, Object>) vpCtx.get("verifiableCredential");
+            term.remove("@container");
+            term.remove("@type");
+            term.remove("@context");
+            return om.writeValueAsBytes(root);
+        } catch (IOException | RuntimeException e) {
+            throw new JsonLdError(JsonLdErrorCode.LOADING_DOCUMENT_FAILED, "bundled v2 context: " + e.getMessage());
+        }
     }
 
     static Document documentOf(URI url, byte[] data) throws JsonLdError {

@@ -137,7 +137,9 @@ class PinnedHttpTest {
         URI base = URI.create("https://h.example/1.0/identifiers/did:x");
         assertEquals("https://h.example/a%20b", BoundedHttp.resolveLocation(base, "/a b").toString());
         assertEquals("https://h.example/a%7Cb%7Bc%7D%5E", BoundedHttp.resolveLocation(base, "/a|b{c}^").toString());
-        assertEquals("https://h.example/ctx/%C3%A9.jsonld", BoundedHttp.resolveLocation(base, "/ctx/\u00e9.jsonld").toString());
+        // header bytes arrive one char per byte: UTF-8 bytes C3 A9 stay %C3%A9, a lone Latin-1 byte E9 stays %E9
+        assertEquals("https://h.example/ctx/%C3%A9.jsonld", BoundedHttp.resolveLocation(base, "/ctx/\u00c3\u00a9.jsonld").toString());
+        assertEquals("https://h.example/ctx/%E9.jsonld", BoundedHttp.resolveLocation(base, "/ctx/\u00e9.jsonld").toString());
         assertEquals("https://h.example/x%20y", BoundedHttp.resolveLocation(base, "/x%20y").toString()); // kept as is
         assertNull(BoundedHttp.resolveLocation(base, ""));
         assertNull(BoundedHttp.resolveLocation(base, "  "));

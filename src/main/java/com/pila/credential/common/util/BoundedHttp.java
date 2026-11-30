@@ -109,7 +109,7 @@ public final class BoundedHttp {
 
     /**
      * Resolves a {@code Location} like Go's {@code url.Parse}+{@code ResolveReference}: characters illegal in a
-     * URI (space, {@code | { } ^ ` < > " \} and non-ASCII, as UTF-8) are percent-encoded, existing {@code %XX}
+     * URI (space, | { } ^ ` < > " \\ and every byte above 0x7e, byte for byte) are percent-encoded, existing {@code %XX}
      * stay. Returns null for a blank value (the caller then keeps the 3xx as the answer).
      */
     public static URI resolveLocation(URI base, String location) throws Failure {
@@ -117,12 +117,16 @@ public final class BoundedHttp {
             return null;
         }
         StringBuilder b = new StringBuilder();
-        for (byte x : location.strip().getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
-            int c = x & 0xff;
-            if (c <= 0x20 || c >= 0x7f || "\"<>\\^`{|}".indexOf(c) >= 0) {
-                b.append('%').append(String.format("%02X", c));
+        for (char ch : location.strip().toCharArray()) {
+            if (ch > 0xff) { // not from a byte-per-char header: encode the code point as UTF-8
+                for (byte x : String.valueOf(ch).getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
+                    b.append('%').append(String.format("%02X", x & 0xff));
+                }
+            } else if (ch <= 0x20 || ch >= 0x7f || "\"<>\\^`{|}".indexOf(ch) >= 0) {
+                // a header char is one byte (HTTP/1.1, ISO-8859-1): each byte is escaped as it arrived, like Go
+                b.append('%').append(String.format("%02X", (int) ch));
             } else {
-                b.append((char) c);
+                b.append(ch);
             }
         }
         try {
@@ -178,7 +182,7 @@ public final class BoundedHttp {
             }
         }, Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
         try {
-            byte[] body = in.readNBytes(maxBytes + 1);
+            byte[] body = in.readNBytes(maxBytes == Integer.MAX_VALUE ? maxBytes : maxBytes + 1);
             if (body.length > maxBytes) {
                 throw new Failure(Kind.BODY_TOO_LARGE, "body exceeds " + maxBytes + " bytes");
             }

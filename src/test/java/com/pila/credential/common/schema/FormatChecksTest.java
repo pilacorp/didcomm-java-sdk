@@ -47,4 +47,13 @@ class FormatChecksTest {
         assertEquals(10000, rows);
         assertEquals(List.of(), diffs.subList(0, Math.min(40, diffs.size())), diffs.size() + " differences");
     }
+
+    /** Go applies the uri-template regex to u.Path, which is percent-decoded (rows from real gojsonschema). */
+    @Test
+    void uriTemplateReadsTheDecodedPath() {
+        assertEquals(true, FormatChecks.isFormat("uri-template", "http://example.com/a%7Bx%7D"));
+        assertEquals(false, FormatChecks.isFormat("uri-template", "http://example.com/a%7Bx"));
+        assertEquals(true, FormatChecks.isFormat("uri-template", "http://example.com/a{x}"));
+        assertEquals(false, FormatChecks.isFormat("uri-template", "http://example.com/a{x"));
+    }
 }

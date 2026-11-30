@@ -23,7 +23,7 @@ import java.util.zip.GZIPInputStream;
  */
 public final class CredentialStatus {
     private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final int MAX_RESPONSE_BYTES = 32 << 20;
+    /** Java-only safety bound on the inflated bitstring; Go enforces none. */
     private static final int MAX_BITSTRING_BYTES = 16 << 20;
     private static final HttpClient HTTP = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(10)).build();
 
@@ -42,7 +42,7 @@ public final class CredentialStatus {
         }
         // Go: http.Client{Timeout: 10s} bounds the whole exchange and follows up to 9 redirects (https to http too; the 10th stops it).
         BoundedHttp.Response resp = BoundedHttp.get(HTTP, URI.create(url), Map.of(), Duration.ofSeconds(10), 9,
-                MAX_RESPONSE_BYTES, null);
+                Integer.MAX_VALUE, null); // Go reads the whole body (http.Client{Timeout} only bounds the time)
         if (resp.status() != 200) {
             throw new Exception("status list credential API returned non-200 status: " + resp.status());
         }

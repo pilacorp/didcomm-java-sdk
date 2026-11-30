@@ -10,6 +10,41 @@ public final class Pointer {
     private Pointer() {
     }
 
+    /** An array index the selection has not filled; a null copied from the document is data, not a hole (Go #190). */
+    private static final class Hole {
+        static final Hole INSTANCE = new Hole();
+    }
+
+    /**
+     * Refuses a pointer the caller supplies that is not "" and does not start with "/" (RFC 6901 §3), or that
+     * matches nothing in the document (VC-DI-ECDSA §3.4.12). For CreateBaseProof and DeriveProof only:
+     * {@link #selectJsonLd} also reads the mandatory pointers stored in an issued base proof, which released
+     * versions signed without these checks (Go {@code checkPointers}).
+     */
+    public static void checkPointers(Map<String, Object> document, List<String> pointers) throws Exception {
+        if (pointers == null) {
+            return;
+        }
+        for (String pointer : pointers) {
+            if (!pointer.isEmpty() && !pointer.startsWith("/")) {
+                throw new Exception("pointer " + abbreviate(pointer) + " must start with /");
+            }
+        }
+        for (String pointer : pointers) {
+            Object node = document;
+            for (Object token : parsePointer(pointer)) {
+                if (!hasChild(node, token)) {
+                    throw new Exception("pointer " + abbreviate(pointer) + ": JSON pointer does not match document");
+                }
+                node = getChild(node, token);
+            }
+        }
+    }
+
+    private static String abbreviate(String pointer) {
+        return "\"" + (pointer.length() > 64 ? pointer.substring(0, 64) : pointer) + "\"";
+    }
+
     public static List<Object> parsePointer(String pointer) {
         String[] parts = pointer.split("/", -1);
         if (parts.length > 0 && parts[0].isEmpty()) {
@@ -84,13 +119,14 @@ public final class Pointer {
 
         Object path = paths.get(0);
         List<Object> rest = paths.subList(1, paths.size());
-        Object childSource = getChild(source, path);
-        if (childSource == null) {
+        if (!hasChild(source, path)) {
             throw new Exception("JSON pointer does not match document");
         }
+        Object childSource = getChild(source, path); // may be a JSON null: that is data, and it is selectable
 
         Object childSel = getChild(sel, path);
-        if (childSel == null) {
+        // a hole an earlier pointer left is not selected yet: a later pointer below it starts afresh there
+        if (childSel == null || childSel == Hole.INSTANCE) {
             if (childSource instanceof List<?>) {
                 childSel = new ArrayList<>();
             } else {
@@ -115,6 +151,17 @@ public final class Pointer {
             sel.put("type", m.get("type"));
         }
         return sel;
+    }
+
+    /** Whether the path exists, a present JSON null included (Go's getChild reports ok for it). */
+    private static boolean hasChild(Object parent, Object path) {
+        if (parent instanceof Map<?, ?> map) {
+            return path instanceof String key && map.containsKey(key);
+        }
+        if (parent instanceof List<?> list) {
+            return path instanceof Integer idx && idx >= 0 && idx < list.size();
+        }
+        return false;
     }
 
     @SuppressWarnings("unchecked")
@@ -143,7 +190,7 @@ public final class Pointer {
         if (parent instanceof List<?> list && path instanceof Integer idx) {
             List<Object> mut = (List<Object>) list;
             while (mut.size() <= idx) {
-                mut.add(null);
+                mut.add(Hole.INSTANCE);
             }
             mut.set(idx, val);
             return parent;
@@ -162,8 +209,8 @@ public final class Pointer {
         if (v instanceof List<?> list) {
             List<Object> out = new ArrayList<>();
             for (Object e : list) {
-                if (e == null) {
-                    continue;
+                if (e == Hole.INSTANCE) {
+                    continue; // items copied from the document, null included, stay
                 }
                 densifyArrays(e);
                 out.add(e);

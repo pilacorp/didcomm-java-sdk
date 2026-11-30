@@ -49,8 +49,17 @@ public class VCUtil {
             if (proof.getChallenge() != null && !proof.getChallenge().isEmpty()) {
                 proofMap.put("challenge", proof.getChallenge());
             }
-            if (proof.getDomain() != null && !proof.getDomain().isEmpty()) {
-                proofMap.put("domain", proof.getDomain());
+            for (String[] f : new String[][] {{"id", proof.getId()}, {"expires", proof.getExpires()},
+                    {"nonce", proof.getNonce()}}) {
+                if (f[1] != null && !f[1].isEmpty()) {
+                    proofMap.put(f[0], f[1]);
+                }
+            }
+            // domain / previousProof: a string or an array of strings
+            for (Object[] f : new Object[][] {{"domain", proof.getDomain()}, {"previousProof", proof.getPreviousProof()}}) {
+                if (f[1] instanceof String s ? !s.isEmpty() : f[1] instanceof java.util.List<?> l && !l.isEmpty()) {
+                    proofMap.put((String) f[0], f[1]);
+                }
             }
             result.add(proofMap);
         }

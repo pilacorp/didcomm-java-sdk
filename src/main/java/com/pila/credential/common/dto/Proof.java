@@ -38,8 +38,22 @@ public class Proof {
     @JsonProperty("challenge")
     private String challenge;
 
+    /** A string or an array of strings (Go {@code StringOrStrings}). */
     @JsonProperty("domain")
-    private String domain;
+    private Object domain;
+
+    @JsonProperty("id")
+    private String id;
+
+    @JsonProperty("expires")
+    private String expires;
+
+    @JsonProperty("nonce")
+    private String nonce;
+
+    /** A string or an array of strings (Go {@code StringOrStrings}). */
+    @JsonProperty("previousProof")
+    private Object previousProof;
 
     private byte[] signature;
 

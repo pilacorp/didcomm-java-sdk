@@ -395,8 +395,22 @@ public class JSONMap extends HashMap<String, Object> {
         if (proofMap.containsKey("challenge") && proofMap.get("challenge") instanceof String) {
             result.setChallenge((String) proofMap.get("challenge"));
         }
-        if (proofMap.containsKey("domain") && proofMap.get("domain") instanceof String) {
-            result.setDomain((String) proofMap.get("domain"));
+        Object domain = proofMap.get("domain");
+        if (domain instanceof String || domain instanceof List) {
+            result.setDomain(domain);
+        }
+        for (String f : new String[] {"id", "expires", "nonce"}) {
+            if (proofMap.get(f) instanceof String v) {
+                switch (f) {
+                    case "id" -> result.setId(v);
+                    case "expires" -> result.setExpires(v);
+                    default -> result.setNonce(v);
+                }
+            }
+        }
+        Object previous = proofMap.get("previousProof");
+        if (previous instanceof String || previous instanceof List) {
+            result.setPreviousProof(previous);
         }
 
         return result;
@@ -743,8 +757,12 @@ public class JSONMap extends HashMap<String, Object> {
         putIfNotEmpty(m, "proofValue", proof.getProofValue());
         putIfNotEmpty(m, "jws", proof.getJws());
         putIfNotEmpty(m, "cryptosuite", proof.getCryptosuite());
+        putIfNotEmpty(m, "id", proof.getId());
+        putIfNotEmpty(m, "expires", proof.getExpires());
         putIfNotEmpty(m, "challenge", proof.getChallenge());
-        putIfNotEmpty(m, "domain", proof.getDomain());
+        putIfNotEmpty(m, "nonce", proof.getNonce());
+        putIfSet(m, "domain", proof.getDomain());
+        putIfSet(m, "previousProof", proof.getPreviousProof());
         return m;
     }
 
@@ -831,8 +849,12 @@ public class JSONMap extends HashMap<String, Object> {
             putIfSet(cfg, "verificationMethod", proof.getVerificationMethod());
             putIfSet(cfg, "proofPurpose", proof.getProofPurpose());
             putIfSet(cfg, "cryptosuite", proof.getCryptosuite());
+            putIfSet(cfg, "id", proof.getId());
+            putIfSet(cfg, "expires", proof.getExpires());
             putIfSet(cfg, "challenge", proof.getChallenge());
+            putIfSet(cfg, "nonce", proof.getNonce());
             putIfSet(cfg, "domain", proof.getDomain());
+            putIfSet(cfg, "previousProof", proof.getPreviousProof());
             putIfSet(cfg, "proofValue", proof.getProofValue());
             putIfSet(cfg, "jws", proof.getJws());
         }
@@ -848,6 +870,18 @@ public class JSONMap extends HashMap<String, Object> {
 
     private static void putIfSet(Map<String, Object> m, String k, String v) {
         if (v != null && !v.isEmpty()) {
+            m.put(k, v);
+        }
+    }
+
+    /**
+     * domain / previousProof are a string or an array of strings. Go's omitempty drops an empty string only
+     * for typed scalars, and a one-element array {""} still counts as set (length 1).
+     */
+    private static void putIfSet(Map<String, Object> m, String k, Object v) {
+        if (v instanceof String s) {
+            if (!s.isEmpty()) m.put(k, s);
+        } else if (v instanceof List<?> l && !l.isEmpty()) {
             m.put(k, v);
         }
     }

@@ -179,7 +179,7 @@ public final class PinnedHttp {
             if (++budget[0] > MAX_HEAD_BYTES) throw new IOException("response head too large");
             b.write(c);
         }
-        String s = b.toString(StandardCharsets.UTF_8); // a raw UTF-8 Location must survive
+        String s = b.toString(StandardCharsets.ISO_8859_1); // HTTP/1.1: one char per byte; Go passes bytes through
         return s.endsWith("\r") ? s.substring(0, s.length() - 1) : s;
     }
 

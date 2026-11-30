@@ -149,6 +149,10 @@ public final class SDJWT {
         byte[] decoded;
         try {
             decoded = Base64.getUrlDecoder().decode(disc);
+            // Go's jose.DecodeSegment: raw base64url, no "=" padding and no stray trailing bits
+            if (!Base64.getUrlEncoder().withoutPadding().encodeToString(decoded).equals(disc)) {
+                throw new IllegalArgumentException("not strict base64url");
+            }
         } catch (IllegalArgumentException e) {
             throw new Exception("failed to decode disclosure \"" + disc + "\"");
         }
