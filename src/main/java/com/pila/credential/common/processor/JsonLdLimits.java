@@ -1,8 +1,6 @@
 package com.pila.credential.common.processor;
 
 import com.apicatalog.rdf.api.RdfQuadConsumer;
-import com.apicatalog.rdf.canon.RdfCanon;
-import com.apicatalog.rdf.canon.RdfCanonTimeTicker;
 import com.pila.credential.common.processor.JsonLdLimitException.Kind;
 
 import java.util.ArrayList;
@@ -51,9 +49,9 @@ final class JsonLdLimits {
 
     /**
      * The one path into URDNA2015: collects the quads, refuses a dataset that would take it factorial
-     * time (Titanium, like json-gold, has only a wall-clock ticker), and replays them into a fresh RdfCanon.
+     * time (Titanium, like json-gold, has only a wall-clock ticker), and runs them through {@link GoCanon} (json-gold's URDNA2015).
      */
-    static RdfCanon canon(RdfSource source) throws Exception {
+    static GoCanon canon(RdfSource source) throws Exception {
         Set<Quad> quads = new LinkedHashSet<>();
         source.provideTo(new RdfQuadConsumer() {
             @Override
@@ -65,11 +63,7 @@ final class JsonLdLimits {
         if (blankNodeWork(quads) > MAX_BLANK_NODE_WORK) {
             throw new JsonLdLimitException(Kind.BLANK_NODE_WORK, "normalize: too many interchangeable blank nodes");
         }
-        RdfCanon canon = RdfCanon.create("SHA-256", new RdfCanonTimeTicker(5 * 1000));
-        for (Quad q : quads) {
-            canon.quad(q.s, q.p, q.o, q.dt, q.lang, q.dir, q.g);
-        }
-        return canon;
+        return GoCanon.of(quads);
     }
 
     private record Relation(String how, String id) {

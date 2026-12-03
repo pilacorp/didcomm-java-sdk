@@ -3,7 +3,6 @@ package com.pila.credential.common.processor;
 import com.apicatalog.jsonld.JsonLd;
 import com.apicatalog.jsonld.JsonLdOptions;
 import com.apicatalog.jsonld.document.JsonDocument;
-import com.apicatalog.rdf.canon.RdfCanon;
 import com.apicatalog.rdf.nquads.NQuadsReader;
 import com.apicatalog.rdf.nquads.NQuadsWriter;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -114,17 +113,16 @@ public final class JsonLdSdProcessor {
         return writeCanonResult(JsonLdLimits.canon(c -> JsonLd.toRdf(document).options(opts).provide(c)));
     }
 
-    private static CanonicalizeResult writeCanonResult(RdfCanon canon) throws Exception {
-        StringWriter writer = new StringWriter();
-        canon.provide(new NQuadsWriter(writer));
-        List<String> nquads = splitNQuadsKeepNl(writer.toString());
-        Map<String, String> idMap = canon.mapping();
-        return new CanonicalizeResult(nquads, idMap != null ? idMap : Map.of());
+    private static CanonicalizeResult writeCanonResult(GoCanon canon) throws Exception {
+        return new CanonicalizeResult(canon.lines(), canon.mapping());
     }
 
     static JsonLdOptions sdOptions() {
         JsonLdOptions opts = ContextBudget.newOptions();
         opts.setUndefinedTermsPolicy(JsonLdOptions.ProcessingPolicy.Fail);
+        // Titanium refuses IRIs such as urn:x:a"b and drops their statements; json-gold keeps them (relative
+        // ones are refused separately, see rejectRelativeIds, and left out of the dataset by GoCanon).
+        opts.setUriValidation(com.apicatalog.jsonld.uri.UriValidationPolicy.None);
         return opts;
     }
 

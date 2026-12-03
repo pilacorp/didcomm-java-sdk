@@ -68,6 +68,60 @@ public final class JsonSchemaValidator {
         } catch (com.google.re2j.PatternSyntaxException e) {
             throw new Exception("schema: pattern must be a valid regex: " + regex);
         }
+        if (repeatProduct(regex, new int[] {0}, false) > 1000) {
+            // Go's regexp/syntax: a count above 1000, or nested counts whose product is above 1000, is refused
+            throw new Exception("schema: pattern must be a valid regex (repeat count too large): " + regex);
+        }
+    }
+
+    /**
+     * The largest product of nested {@code {n}} / {@code {n,m}} counts in {@code re} (RE2's repeat limit). A group
+     * contributes its own count times the largest product inside it.
+     */
+    private static long repeatProduct(String re, int[] pos, boolean inGroup) {
+        long best = 1;
+        long lastAtom = 1; // largest product inside the atom just read (1 for a plain char)
+        while (pos[0] < re.length()) {
+            char c = re.charAt(pos[0]);
+            if (c == '\\') {
+                pos[0] += 2;
+                lastAtom = 1;
+            } else if (c == '[') {
+                int i = pos[0] + 1;
+                if (i < re.length() && re.charAt(i) == '^') i++;
+                if (i < re.length() && re.charAt(i) == ']') i++;
+                while (i < re.length() && re.charAt(i) != ']') i += re.charAt(i) == '\\' ? 2 : 1;
+                pos[0] = i + 1;
+                lastAtom = 1;
+            } else if (c == '(') {
+                pos[0]++;
+                lastAtom = repeatProduct(re, pos, true);
+                best = Math.max(best, lastAtom);
+            } else if (c == ')') {
+                if (inGroup) {
+                    pos[0]++;
+                    return best;
+                }
+                pos[0]++;
+            } else if (c == '{') {
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\{(\\d+)(?:,(\\d*))?}").matcher(re).region(pos[0], re.length());
+                if (m.lookingAt()) {
+                    long n = Long.parseLong(m.group(1));
+                    long max = m.group(2) == null || m.group(2).isEmpty() ? n : Long.parseLong(m.group(2));
+                    long count = Math.max(n, max);
+                    best = Math.max(best, Math.min(count * lastAtom, 1_000_000L));
+                    lastAtom = Math.min(count * lastAtom, 1_000_000L);
+                    pos[0] = m.end();
+                } else {
+                    pos[0]++;
+                    lastAtom = 1;
+                }
+            } else {
+                pos[0]++;
+                lastAtom = 1;
+            }
+        }
+        return best;
     }
 
     /**

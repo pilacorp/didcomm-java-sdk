@@ -74,9 +74,7 @@ public class Processor {
             // RDFC canonicalizer, fed through the blank-node work cap.
             var canon = JsonLdLimits.canon(c -> JsonLd.toRdf(document).options(options).provide(c));
 
-            StringWriter writer = new StringWriter();
-            canon.provide(new NQuadsWriter(writer));
-            return writer.toString().getBytes(StandardCharsets.UTF_8);
+            return canon.nquads().getBytes(StandardCharsets.UTF_8);
         });
     }
 

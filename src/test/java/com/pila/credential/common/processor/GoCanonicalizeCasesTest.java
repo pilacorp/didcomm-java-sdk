@@ -30,11 +30,6 @@ class GoCanonicalizeCasesTest {
                     () -> Processor.canonicalizeDocumentNativeTypes(doc));
             check(diffs, name + " [legacy]", c.get("legacy").asText(), () -> Processor.canonicalizeDocument(doc));
         }
-        // Known gap, tracked separately: json-gold sorts N-Quads by code point and escapes quotes in IRIs;
-        // Titanium sorts by UTF-16 and does not. Everything else (VP with embedded VC, JWT strings, v1 VP,
-        // numbers, @import) must match Go.
-        diffs.removeIf(d -> d.startsWith("A6 ") || d.startsWith("B10 ") || d.startsWith("fuzz ")
-                || d.startsWith("relative issuer [legacy]"));
         assertEquals(List.of(), diffs);
     }
 

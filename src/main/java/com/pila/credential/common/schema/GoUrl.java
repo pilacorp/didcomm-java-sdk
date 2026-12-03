@@ -5,16 +5,23 @@ package com.pila.credential.common.schema;
  * gojsonschema reads: the scheme and the decoded path. Go works on bytes; here ASCII rules apply to chars below
  * 0x80 and every other char counts as a non-ASCII byte (allowed wherever Go allows bytes >= 0x80).
  */
-final class GoUrl {
+public final class GoUrl {
     /** scheme ("" when none), decoded path ("" for an opaque URL). */
-    record Parsed(String scheme, String path) {
+    public record Parsed(String scheme, String path) {
     }
 
     private GoUrl() {
     }
 
+    /** json-gold IsAbsoluteIri: a blank node label, or a URL that url.Parse accepts and that has a scheme. */
+    public static boolean isAbsoluteIri(String value) {
+        if (value.startsWith("_:")) return true;
+        Parsed p = parse(value);
+        return p != null && !p.scheme().isEmpty();
+    }
+
     /** @return null when Go's url.Parse returns an error. */
-    static Parsed parse(String raw) {
+    public static Parsed parse(String raw) {
         int hash = raw.indexOf('#');
         String u = hash >= 0 ? raw.substring(0, hash) : raw;
         Parsed p = parseNoFragment(u);

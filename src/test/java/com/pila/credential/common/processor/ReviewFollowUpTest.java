@@ -153,4 +153,16 @@ class ReviewFollowUpTest {
         byte[] ok = "{\"enum\":[{\"pattern\":\"(\"}]}".getBytes(StandardCharsets.UTF_8);
         assertDoesNotThrow(() -> JsonSchemaValidator.validate(ok, Map.of("pattern", "(")));
     }
+
+    @Test
+    void repeatCountsAboveRe2sLimitAreRefusedAtSchemaLoad() {
+        for (String bad : new String[] {"(a{500}){3}", "a{1001}", "((a{10}){10}){11}", "(a{1,500}){3}", "(a{500,}){3}"}) {
+            byte[] schema = ("{\"pattern\":\"" + bad + "\"}").getBytes(StandardCharsets.UTF_8);
+            assertThrows(Exception.class, () -> JsonSchemaValidator.validate(schema, "a"), bad);
+        }
+        for (String ok : new String[] {"(a{500}){2}", "a{1000}", "[a{5000}]", "\\{9999\\}", "(a{10}){10}"}) {
+            byte[] schema = ("{\"pattern\":\"" + ok.replace("\\", "\\\\") + "\"}").getBytes(StandardCharsets.UTF_8);
+            assertDoesNotThrow(() -> JsonSchemaValidator.validate(schema, "a"), ok);
+        }
+    }
 }
