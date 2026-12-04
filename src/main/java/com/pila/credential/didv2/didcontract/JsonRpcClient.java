@@ -22,6 +22,8 @@ public final class JsonRpcClient implements ChainClient {
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
     private final String url;
+    /** Java-only safety bound on one JSON-RPC response. */
+    private static final int MAX_RESPONSE_BYTES = 8 << 20;
     private final RpcTransport transport;
     private final AtomicLong ids = new AtomicLong();
 
@@ -40,11 +42,16 @@ public final class JsonRpcClient implements ChainClient {
     private static String httpPost(String url, String body) throws Exception {
         HttpRequest req = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(30))
                 .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body)).build();
-        HttpResponse<String> resp = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
-        if (resp.statusCode() / 100 != 2) {
-            throw new Exception("rpc: HTTP " + resp.statusCode());
+        long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+        HttpResponse<java.io.InputStream> resp = HTTP.send(req, HttpResponse.BodyHandlers.ofInputStream());
+        try (java.io.InputStream in = resp.body()) {
+            if (resp.statusCode() / 100 != 2) {
+                throw new Exception("rpc: HTTP " + resp.statusCode());
+            }
+            // the request timeout stops at the headers; this bounds the body in time and size too
+            return new String(com.pila.credential.common.util.BoundedHttp.readBounded(in, deadline, MAX_RESPONSE_BYTES),
+                    java.nio.charset.StandardCharsets.UTF_8);
         }
-        return resp.body();
     }
 
     /** One JSON-RPC call; returns {@code result} (a JSON null result is returned as a null node). */

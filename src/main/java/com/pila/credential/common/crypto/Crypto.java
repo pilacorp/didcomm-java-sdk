@@ -103,6 +103,18 @@ public class Crypto {
         }
     }
 
+    /**
+     * Go {@code VerifyECDSA} (ecdsa-sd-2023 issuer base signature): P-256 keys give 64 bytes R||S; as a documented
+     * non-standard extension a secp256k1 issuer whose go-ethereum signature is 65 bytes (R||S||V) is accepted too,
+     * the recovery byte being dropped before verifying.
+     */
+    public static boolean verifyEcdsaSd(java.security.PublicKey publicKey, byte[] digest32, byte[] signature) {
+        if (signature != null && signature.length == 65) {
+            signature = java.util.Arrays.copyOf(signature, 64);
+        }
+        return verifyEcdsaRaw(publicKey, digest32, signature);
+    }
+
     public static boolean verifyEcdsaRaw(java.security.PublicKey publicKey, byte[] digest32, byte[] signature64) {
         try {
             if (digest32 == null || digest32.length != 32) {

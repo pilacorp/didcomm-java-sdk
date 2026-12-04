@@ -2,12 +2,9 @@ package com.pila.credential.common.verificationmethod;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import java.io.InputStream;
-import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.util.Scanner;
 
 /**
  * HTTP-backed DID document resolver.
@@ -16,6 +13,11 @@ public class VerificationMethodResolver implements CredentialResolver {
     private final String baseURL;
     private static final ObjectMapper objectMapper = new ObjectMapper();
     private static final int HTTP_TIMEOUT_MS = 10000;
+    /** Java-only safety bound: a DID document is small, Go would read any length. */
+    static final int MAX_DOCUMENT_BYTES = 4 << 20;
+    private static final java.net.http.HttpClient DEFAULT_HTTP = java.net.http.HttpClient.newBuilder()
+            .followRedirects(java.net.http.HttpClient.Redirect.NEVER)
+            .connectTimeout(java.time.Duration.ofMillis(HTTP_TIMEOUT_MS)).build();
 
     private java.net.http.HttpClient httpClient;
 
@@ -67,31 +69,15 @@ public class VerificationMethodResolver implements CredentialResolver {
             throw new Exception("DID resolver URL must include a host: " + apiURL);
         }
 
-        String body;
-        if (httpClient != null) {
-            java.net.http.HttpResponse<String> resp = httpClient.send(
-                    java.net.http.HttpRequest.newBuilder(uri)
-                            .timeout(java.time.Duration.ofMillis(HTTP_TIMEOUT_MS)).GET().build(),
-                    java.net.http.HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (resp.statusCode() != 200) {
-                throw new Exception("DID resolver API returned non-200 status: " + resp.statusCode());
-            }
-            body = resp.body();
-        } else {
-            HttpURLConnection conn = (HttpURLConnection) uri.toURL().openConnection();
-            conn.setRequestMethod("GET");
-            conn.setConnectTimeout(HTTP_TIMEOUT_MS);
-            conn.setReadTimeout(HTTP_TIMEOUT_MS);
-
-            int responseCode = conn.getResponseCode();
-            if (responseCode != HttpURLConnection.HTTP_OK) {
-                throw new Exception("DID resolver API returned non-200 status: " + responseCode);
-            }
-            try (InputStream inputStream = conn.getInputStream();
-                    Scanner scanner = new Scanner(inputStream, StandardCharsets.UTF_8).useDelimiter("\\A")) {
-                body = scanner.hasNext() ? scanner.next() : "";
-            }
+        // Go's http.Client{Timeout: 10s} bounds the whole exchange, body included, and follows up to 10 redirects
+        // (the 10th stops it). The size cap is Java-only: Go reads the whole body.
+        com.pila.credential.common.util.BoundedHttp.Response resp = com.pila.credential.common.util.BoundedHttp.get(
+                httpClient != null ? httpClient : DEFAULT_HTTP, uri, java.util.Map.of(),
+                java.time.Duration.ofMillis(HTTP_TIMEOUT_MS), 9, MAX_DOCUMENT_BYTES, null);
+        if (resp.status() != 200) {
+            throw new Exception("DID resolver API returned non-200 status: " + resp.status());
         }
+        String body = new String(resp.body(), StandardCharsets.UTF_8);
 
         DIDDocument doc;
         try {

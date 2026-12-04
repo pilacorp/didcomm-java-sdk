@@ -45,27 +45,24 @@ public final class Pointer {
         return "\"" + (pointer.length() > 64 ? pointer.substring(0, 64) : pointer) + "\"";
     }
 
+    /**
+     * Go {@code parsePointer}: split on "/", drop the first token whatever it is, keep every other token,
+     * empty ones included ("/" is the member named "", "/a//b" is a, "", b); numeric tokens become indexes.
+     */
     public static List<Object> parsePointer(String pointer) {
         String[] parts = pointer.split("/", -1);
-        if (parts.length > 0 && parts[0].isEmpty()) {
-            parts = java.util.Arrays.copyOfRange(parts, 1, parts.length);
-        }
         List<Object> parsed = new ArrayList<>(parts.length);
-        for (String part : parts) {
-            if (part.isEmpty()) {
-                continue;
-            }
+        for (int i = 1; i < parts.length; i++) {
+            String part = parts[i];
             if (!part.contains("~")) {
                 try {
                     parsed.add(Integer.parseInt(part));
-                    continue;
                 } catch (NumberFormatException ignored) {
                     parsed.add(part);
-                    continue;
                 }
+                continue;
             }
-            String un = part.replace("~1", "/").replace("~0", "~");
-            parsed.add(un);
+            parsed.add(part.replace("~1", "/").replace("~0", "~"));
         }
         return parsed;
     }

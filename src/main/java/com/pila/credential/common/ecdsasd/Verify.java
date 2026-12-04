@@ -34,7 +34,7 @@ final class Verify {
         System.arraycopy(bp.publicKey, 0, signData, proofHash.length, bp.publicKey.length);
         System.arraycopy(mandatoryHash, 0, signData, proofHash.length + bp.publicKey.length, mandatoryHash.length);
         byte[] digest = MessageDigest.getInstance("SHA-256").digest(signData);
-        if (!Crypto.verifyEcdsaRaw(issuerPub, digest, bp.baseSignature)) {
+        if (!Crypto.verifyEcdsaSd(issuerPub, digest, bp.baseSignature)) {
             throw new Exception("ecdsasd: issuer base signature invalid");
         }
         if (bp.signatures.size() != nonMandatory.size()) {
@@ -83,7 +83,7 @@ final class Verify {
         System.arraycopy(dp.publicKey, 0, signData, proofHash.length, dp.publicKey.length);
         System.arraycopy(mandatoryHash, 0, signData, proofHash.length + dp.publicKey.length, mandatoryHash.length);
         byte[] digest = MessageDigest.getInstance("SHA-256").digest(signData);
-        if (!Crypto.verifyEcdsaRaw(issuerPub, digest, dp.baseSignature)) {
+        if (!Crypto.verifyEcdsaSd(issuerPub, digest, dp.baseSignature)) {
             throw new Exception("ecdsasd: issuer base signature invalid");
         }
         if (dp.signatures.size() != nonMandatory.size()) {
