@@ -1,0 +1,291 @@
+# Parity with go-credential-sdk v1.14.1: proofs and canonicalization
+
+Case IDs are those of the Go parity reference. Test classes are under `src/test/java`.
+
+FIXED: 23, N/A: 9, NOT DONE: 2, PORTED: 17, SAME: 230 (total 281)
+
+- DI-A01 | SAME | jsonmap.JSONMap
+- DI-A02 | SAME | jsonmap.JSONMap
+- DI-A03 | SAME | jsonmap.JSONMap (vmPublicKey, challenge, domain arguments)
+- DI-A04 | SAME | jsonmap.JSONMap
+- DI-A05 | PORTED | jsonmap.JSONMap.addJWSProof | addJWSProof did not exist; RS256/384/512 byte-identical to Go
+- DI-A06 | SAME | jsonmap.JSONMap
+- DI-A07 | SAME | jsonmap.JSONMap
+- DI-A08 | SAME | jsonmap.JSONMap
+- DI-A09 | SAME | jsonmap.JSONMap
+- DI-A10 | SAME | jsonmap.JSONMap
+- DI-A11 | SAME | jsonmap.JSONMap
+- DI-A12 | FIXED | jsonmap.JSONMap.getDocumentDigest, proofHashData | proofHashData (64 bytes) is public
+- DI-A13 | SAME | jsonmap.JSONMap.canonicalize, canonicalizeFull
+- DI-A14 | SAME | jsonmap.JSONMap
+- DI-A15 | PORTED | jsonmap.JSONMap.signingSuiteForKey | public signingSuiteForKey; vc/vp already route the same way
+- DI-A16 | SAME | util.Vcdm.didFromField
+- DI-A18 | SAME | jsonmap.JSONMap constants, util.Multibase
+- DI-A19 | FIXED | dto.Proof | one Proof.toMap()
+- DI-A20 | SAME | ecdsasd.EcdsaSd
+- DI-A21 | SAME | ecdsasd.EcdsaSd, Disclose
+- DI-A22 | SAME | ecdsasd.EcdsaSd
+- DI-A23 | SAME | ecdsasd.EcdsaSd.CRYPTOSUITE
+- DI-A24 | PORTED | crypto.Crypto | were missing or stubs throwing UnsupportedOperationException
+- DI-A25 | PORTED | crypto.Crypto | were missing or stubs throwing UnsupportedOperationException
+- DI-A26 | FIXED | crypto.Crypto | bad key / hex / length is an error, not false
+- DI-A27 | PORTED | crypto.Crypto | were missing or stubs throwing UnsupportedOperationException
+- DI-A28 | PORTED | crypto.Crypto.verifyP256, verifyEcdsaSd | were missing or stubs throwing UnsupportedOperationException
+- DI-A29 | SAME | crypto.Crypto.verifyRsaJws
+- DI-A30 | FIXED | crypto.Crypto.verifyJwtProof | proof must be a single object; signature rules shared with verifySignature
+- DI-A31 | SAME | processor.Processor
+- DI-A32 | SAME | processor.JsonLdSdProcessor
+- DI-A33 | SAME | processor.Processor
+- DI-A34 | PORTED | processor.JsonLdSdProcessor | toNQuads and sortNQuads added
+- DI-A35 | SAME | processor.RemoteContextLoader.setHttpClient
+- DI-A36 | SAME | processor.JsonLdLimitException
+- DI-A37 | N/A | no consumer in Go
+- DI-A38 | SAME | vc.CredentialOptions
+- DI-A39 | SAME | didv2.Rfc8785
+- DI-001 | SAME | jsonmap.JSONMap.addECDSAProofByProvider; ParitySuitesTest, W3cRdfcConformanceTest, SuiteContextTest, ProofFieldsTest
+- DI-002 | SAME | jsonmap.JSONMap.addECDSAProofByProvider; ParitySuitesTest, W3cRdfcConformanceTest, SuiteContextTest, ProofFieldsTest
+- DI-003 | SAME | jsonmap.JSONMap.addECDSAProofByProvider; ParitySuitesTest, W3cRdfcConformanceTest, SuiteContextTest, ProofFieldsTest
+- DI-004 | SAME | jsonmap.JSONMap.addECDSAProofByProvider; ParitySuitesTest, W3cRdfcConformanceTest, SuiteContextTest, ProofFieldsTest
+- DI-005 | SAME | jsonmap.JSONMap.addECDSAProofByProvider; ParitySuitesTest, W3cRdfcConformanceTest, SuiteContextTest, ProofFieldsTest
+- DI-006 | SAME | jsonmap.JSONMap.addECDSAProofByProvider; ParitySuitesTest, W3cRdfcConformanceTest, SuiteContextTest, ProofFieldsTest
+- DI-007 | SAME | jsonmap.JSONMap.addECDSAProofByProvider; ParitySuitesTest, W3cRdfcConformanceTest, SuiteContextTest, ProofFieldsTest
+- DI-008 | SAME | jsonmap.JSONMap.addECDSAProofByProvider; ParitySuitesTest, W3cRdfcConformanceTest, SuiteContextTest, ProofFieldsTest
+- DI-009 | SAME | jsonmap.JSONMap.addECDSAProofByProvider; ParitySuitesTest, W3cRdfcConformanceTest, SuiteContextTest, ProofFieldsTest
+- DI-010 | SAME | jsonmap.JSONMap.addECDSAProofByProvider; ParitySuitesTest, W3cRdfcConformanceTest, SuiteContextTest, ProofFieldsTest
+- DI-011 | SAME | jsonmap.JSONMap.addECDSAProofByProvider; ParitySuitesTest, W3cRdfcConformanceTest, SuiteContextTest, ProofFieldsTest
+- DI-012 | SAME | jsonmap.JSONMap.addECDSAProofByProvider; ParitySuitesTest, W3cRdfcConformanceTest, SuiteContextTest, ProofFieldsTest
+- DI-013 | SAME | jsonmap.JSONMap.addECDSAProofByProvider; ParitySuitesTest, W3cRdfcConformanceTest, SuiteContextTest, ProofFieldsTest
+- DI-014 | SAME | jsonmap.JSONMap.addECDSAProofByProvider; ParitySuitesTest, W3cRdfcConformanceTest, SuiteContextTest, ProofFieldsTest
+- DI-015 | FIXED | jsonmap.JSONMap.addECDSAProofByProvider; ParitySuitesTest, W3cRdfcConformanceTest, SuiteContextTest, ProofFieldsTest | ecdsa-sd base proof did not require VM and purpose
+- DI-016 | SAME | jsonmap.JSONMap.addECDSAProofByProvider; ParitySuitesTest, W3cRdfcConformanceTest, SuiteContextTest, ProofFieldsTest
+- DI-017 | SAME | jsonmap.JSONMap.addECDSAProofByProvider; ParitySuitesTest, W3cRdfcConformanceTest, SuiteContextTest, ProofFieldsTest
+- DI-018 | SAME | jsonmap.JSONMap.addECDSAProofByProvider; ParitySuitesTest, W3cRdfcConformanceTest, SuiteContextTest, ProofFieldsTest
+- DI-019 | SAME | jsonmap.JSONMap rdfc verify; W3cRdfcConformanceTest, ParitySuitesTest, P256MultikeyAndLegacyNegativeTest
+- DI-020 | SAME | jsonmap.JSONMap rdfc verify; W3cRdfcConformanceTest, ParitySuitesTest, P256MultikeyAndLegacyNegativeTest
+- DI-021 | SAME | jsonmap.JSONMap rdfc verify; W3cRdfcConformanceTest, ParitySuitesTest, P256MultikeyAndLegacyNegativeTest
+- DI-022 | SAME | jsonmap.JSONMap rdfc verify; W3cRdfcConformanceTest, ParitySuitesTest, P256MultikeyAndLegacyNegativeTest
+- DI-023 | SAME | jsonmap.JSONMap rdfc verify; W3cRdfcConformanceTest, ParitySuitesTest, P256MultikeyAndLegacyNegativeTest
+- DI-024 | SAME | jsonmap.JSONMap rdfc verify; W3cRdfcConformanceTest, ParitySuitesTest, P256MultikeyAndLegacyNegativeTest
+- DI-025 | SAME | jsonmap.JSONMap rdfc verify; W3cRdfcConformanceTest, ParitySuitesTest, P256MultikeyAndLegacyNegativeTest
+- DI-026 | SAME | jsonmap.JSONMap rdfc verify; W3cRdfcConformanceTest, ParitySuitesTest, P256MultikeyAndLegacyNegativeTest
+- DI-027 | SAME | jsonmap.JSONMap rdfc verify; W3cRdfcConformanceTest, ParitySuitesTest, P256MultikeyAndLegacyNegativeTest
+- DI-028 | SAME | jsonmap.JSONMap rdfc verify; W3cRdfcConformanceTest, ParitySuitesTest, P256MultikeyAndLegacyNegativeTest
+- DI-029 | SAME | jsonmap.JSONMap rdfc verify; W3cRdfcConformanceTest, ParitySuitesTest, P256MultikeyAndLegacyNegativeTest
+- DI-030 | SAME | jsonmap.JSONMap rdfc verify; W3cRdfcConformanceTest, ParitySuitesTest, P256MultikeyAndLegacyNegativeTest
+- DI-031 | FIXED | jsonmap.JSONMap.verifyProof; ParityProofsTest, ParitySuitesTest, GoLegacyAndJwsFixturesTest | every proof entry is parsed before any is checked
+- DI-032 | FIXED | jsonmap.JSONMap.verifyProof; ParityProofsTest, ParitySuitesTest, GoLegacyAndJwsFixturesTest | every proof entry is parsed before any is checked
+- DI-033 | SAME | jsonmap.JSONMap.verifyProof; ParityProofsTest, ParitySuitesTest, GoLegacyAndJwsFixturesTest
+- DI-034 | FIXED | jsonmap.JSONMap.verifyProof; ParityProofsTest, ParitySuitesTest, GoLegacyAndJwsFixturesTest | missing resolver is an error, not NullPointerException
+- DI-035 | SAME | jsonmap.JSONMap.verifyProof; ParityProofsTest, ParitySuitesTest, GoLegacyAndJwsFixturesTest
+- DI-036 | SAME | jsonmap.JSONMap.verifyProof; ParityProofsTest, ParitySuitesTest, GoLegacyAndJwsFixturesTest
+- DI-037 | SAME | jsonmap.JSONMap.verifyProof; ParityProofsTest, ParitySuitesTest, GoLegacyAndJwsFixturesTest
+- DI-038 | SAME | jsonmap.JSONMap.verifyProof; ParityProofsTest, ParitySuitesTest, GoLegacyAndJwsFixturesTest
+- DI-039 | SAME | jsonmap.JSONMap.verifyProof; ParityProofsTest, ParitySuitesTest, GoLegacyAndJwsFixturesTest
+- DI-040 | SAME | jsonmap.JSONMap.verifyProof; ParityProofsTest, ParitySuitesTest, GoLegacyAndJwsFixturesTest
+- DI-041 | SAME | jsonmap.JSONMap.verifyProof; ParityProofsTest, ParitySuitesTest, GoLegacyAndJwsFixturesTest
+- DI-042 | SAME | jsonmap.JSONMap.verifyProof; ParityProofsTest, ParitySuitesTest, GoLegacyAndJwsFixturesTest
+- DI-043 | SAME | jsonmap.JSONMap.verifyProof; ParityProofsTest, ParitySuitesTest, GoLegacyAndJwsFixturesTest
+- DI-044 | SAME | jsonmap.JSONMap detached / external signing; ParitySuitesTest, ParityProofsTest, VcGoParityTest
+- DI-045 | SAME | jsonmap.JSONMap detached / external signing; ParitySuitesTest, ParityProofsTest, VcGoParityTest
+- DI-046 | SAME | jsonmap.JSONMap detached / external signing; ParitySuitesTest, ParityProofsTest, VcGoParityTest
+- DI-047 | SAME | jsonmap.JSONMap detached / external signing; ParitySuitesTest, ParityProofsTest, VcGoParityTest
+- DI-048 | N/A | jsonmap.JSONMap detached / external signing; ParitySuitesTest, ParityProofsTest, VcGoParityTest | kept: JSONMap.addCustomProof also refuses a non-multibase ecdsa-rdfc-2019 proof (Go does that in vc/vp only)
+- DI-049 | FIXED | jsonmap.JSONMap detached / external signing; ParitySuitesTest, ParityProofsTest, VcGoParityTest | proofHashData (64 bytes) is public
+- DI-050 | FIXED | jsonmap.JSONMap detached / external signing; ParitySuitesTest, ParityProofsTest, VcGoParityTest | proofHashData (64 bytes) is public
+- DI-051 | SAME | jsonmap.JSONMap detached / external signing; ParitySuitesTest, ParityProofsTest, VcGoParityTest
+- DI-052 | SAME | dto.Proof; ParityCommonTest, ProofFieldsTest
+- DI-053 | SAME | dto.Proof; ParityCommonTest, ProofFieldsTest
+- DI-054 | SAME | dto.Proof; ParityCommonTest, ProofFieldsTest
+- DI-055 | SAME | dto.Proof; ParityCommonTest, ProofFieldsTest
+- DI-056 | FIXED | dto.Proof; ParityCommonTest, ProofFieldsTest | one Proof.toMap()
+- DI-057 | SAME | verificationmethod.StrictPurposeCheck; ParitySuitesTest
+- DI-058 | SAME | verificationmethod.StrictPurposeCheck; ParitySuitesTest
+- DI-059 | SAME | verificationmethod.StrictPurposeCheck; ParitySuitesTest
+- DI-060 | SAME | verificationmethod.StrictPurposeCheck; ParitySuitesTest
+- DI-061 | SAME | verificationmethod.StrictPurposeCheck; ParitySuitesTest
+- DI-062 | SAME | verificationmethod.StrictPurposeCheck; ParitySuitesTest
+- DI-063 | SAME | verificationmethod.StrictPurposeCheck; ParitySuitesTest
+- DI-064 | SAME | verificationmethod.StrictPurposeCheck; ParitySuitesTest
+- DI-065 | SAME | verificationmethod.StrictPurposeCheck; ParitySuitesTest
+- DI-066 | SAME | verificationmethod.StrictPurposeCheck; ParitySuitesTest
+- DI-067 | PORTED | jsonmap.JSONMap secp256k1 suite, jsonmap.JwsDetached; ParitySuitesTest, SuiteContextTest, VcGoParityTest | public signingSuiteForKey; vc/vp already route the same way
+- DI-068 | SAME | jsonmap.JSONMap secp256k1 suite, jsonmap.JwsDetached; ParitySuitesTest, SuiteContextTest, VcGoParityTest
+- DI-069 | SAME | jsonmap.JSONMap secp256k1 suite, jsonmap.JwsDetached; ParitySuitesTest, SuiteContextTest, VcGoParityTest
+- DI-070 | SAME | jsonmap.JSONMap secp256k1 suite, jsonmap.JwsDetached; ParitySuitesTest, SuiteContextTest, VcGoParityTest
+- DI-071 | SAME | jsonmap.JSONMap secp256k1 suite, jsonmap.JwsDetached; ParitySuitesTest, SuiteContextTest, VcGoParityTest
+- DI-072 | SAME | jsonmap.JSONMap secp256k1 suite, jsonmap.JwsDetached; ParitySuitesTest, SuiteContextTest, VcGoParityTest
+- DI-073 | SAME | jsonmap.JSONMap secp256k1 suite, jsonmap.JwsDetached; ParitySuitesTest, SuiteContextTest, VcGoParityTest
+- DI-074 | SAME | jsonmap.JSONMap secp256k1 suite, jsonmap.JwsDetached; ParitySuitesTest, SuiteContextTest, VcGoParityTest
+- DI-075 | SAME | jsonmap.JSONMap secp256k1 suite, jsonmap.JwsDetached; ParitySuitesTest, SuiteContextTest, VcGoParityTest
+- DI-076 | SAME | jsonmap.JSONMap secp256k1 suite, jsonmap.JwsDetached; ParitySuitesTest, SuiteContextTest, VcGoParityTest
+- DI-077 | FIXED | jsonmap.JSONMap secp256k1 suite, jsonmap.JwsDetached; ParitySuitesTest, SuiteContextTest, VcGoParityTest | padded JWS header is refused
+- DI-078 | SAME | jsonmap.JSONMap secp256k1 suite, jsonmap.JwsDetached; ParitySuitesTest, SuiteContextTest, VcGoParityTest
+- DI-079 | SAME | jsonmap.JSONMap secp256k1 suite, jsonmap.JwsDetached; ParitySuitesTest, SuiteContextTest, VcGoParityTest
+- DI-080 | SAME | jsonmap.JSONMap secp256k1 suite, jsonmap.JwsDetached; ParitySuitesTest, SuiteContextTest, VcGoParityTest
+- DI-081 | SAME | jsonmap.JSONMap secp256k1 suite, jsonmap.JwsDetached; ParitySuitesTest, SuiteContextTest, VcGoParityTest
+- DI-082 | SAME | jsonmap.JSONMap secp256k1 suite, jsonmap.JwsDetached; ParitySuitesTest, SuiteContextTest, VcGoParityTest
+- DI-083 | FIXED | jsonmap.JSONMap secp256k1 suite, jsonmap.JwsDetached; ParitySuitesTest, SuiteContextTest, VcGoParityTest | self-check key had to be a BouncyCastle class
+- DI-084 | SAME | jsonmap.JSONMap secp256k1 suite, jsonmap.JwsDetached; ParitySuitesTest, SuiteContextTest, VcGoParityTest
+- DI-085 | SAME | jsonmap.JSONMap secp256k1 suite, jsonmap.JwsDetached; ParitySuitesTest, SuiteContextTest, VcGoParityTest
+- DI-086 | SAME | jsonmap.JSONMap secp256k1 suite, jsonmap.JwsDetached; ParitySuitesTest, SuiteContextTest, VcGoParityTest
+- DI-087 | SAME | jsonmap.JSONMap secp256k1 suite, jsonmap.JwsDetached; ParitySuitesTest, SuiteContextTest, VcGoParityTest
+- DI-088 | SAME | jsonmap.JSONMap secp256k1 suite, jsonmap.JwsDetached; ParitySuitesTest, SuiteContextTest, VcGoParityTest
+- DI-089 | SAME | jsonmap.JSONMap secp256k1 suite, jsonmap.JwsDetached; ParitySuitesTest, SuiteContextTest, VcGoParityTest
+- DI-090 | SAME | jsonmap.JSONMap secp256k1 suite, jsonmap.JwsDetached; ParitySuitesTest, SuiteContextTest, VcGoParityTest
+- DI-091 | PORTED | jsonmap.JSONMap.addJWSProof / JWS verify; ParityProofsTest, GoLegacyAndJwsFixturesTest | addJWSProof did not exist; RS256/384/512 byte-identical to Go
+- DI-092 | PORTED | jsonmap.JSONMap.addJWSProof / JWS verify; ParityProofsTest, GoLegacyAndJwsFixturesTest | addJWSProof did not exist; RS256/384/512 byte-identical to Go
+- DI-093 | SAME | jsonmap.JSONMap.addJWSProof / JWS verify; ParityProofsTest, GoLegacyAndJwsFixturesTest
+- DI-094 | SAME | jsonmap.JSONMap.addJWSProof / JWS verify; ParityProofsTest, GoLegacyAndJwsFixturesTest
+- DI-095 | SAME | jsonmap.JSONMap.addJWSProof / JWS verify; ParityProofsTest, GoLegacyAndJwsFixturesTest
+- DI-096 | SAME | jsonmap.JSONMap.addJWSProof / JWS verify; ParityProofsTest, GoLegacyAndJwsFixturesTest
+- DI-097 | SAME | jsonmap.JSONMap.addJWSProof / JWS verify; ParityProofsTest, GoLegacyAndJwsFixturesTest
+- DI-098 | SAME | jsonmap.JSONMap.addJWSProof / JWS verify; ParityProofsTest, GoLegacyAndJwsFixturesTest
+- DI-099 | PORTED | jsonmap.JSONMap.addJWSProof / JWS verify; ParityProofsTest, GoLegacyAndJwsFixturesTest | addJWSProof did not exist; RS256/384/512 byte-identical to Go
+- DI-100 | SAME | jsonmap.JSONMap.addJWSProof / JWS verify; ParityProofsTest, GoLegacyAndJwsFixturesTest
+- DI-101 | FIXED | crypto.Crypto.verifyJwtProof, JwtProofBinding; ParityProofsTest, GoLegacyAndJwsFixturesTest | proof must be a single object; signature rules shared with verifySignature
+- DI-102 | FIXED | crypto.Crypto.verifyJwtProof, JwtProofBinding; ParityProofsTest, GoLegacyAndJwsFixturesTest | proof must be a single object; signature rules shared with verifySignature
+- DI-103 | FIXED | crypto.Crypto.verifyJwtProof, JwtProofBinding; ParityProofsTest, GoLegacyAndJwsFixturesTest | proof must be a single object; signature rules shared with verifySignature
+- DI-104 | SAME | crypto.Crypto.verifyJwtProof, JwtProofBinding; ParityProofsTest, GoLegacyAndJwsFixturesTest
+- DI-105 | FIXED | crypto.Crypto.verifyJwtProof, JwtProofBinding; ParityProofsTest, GoLegacyAndJwsFixturesTest | token is bound to the document (README 'do not copy' bug)
+- DI-106 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-107 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-108 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-109 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-110 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-111 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-112 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-113 | FIXED | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest | null pointer list threw NullPointerException
+- DI-114 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-115 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-116 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-117 | FIXED | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest | self-check refused a 65-byte secp256k1 base signature
+- DI-118 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-119 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-120 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-121 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-122 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-123 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-124 | FIXED | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest | null pointer list threw NullPointerException
+- DI-125 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-126 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-127 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-128 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-129 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-130 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-131 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-132 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-133 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-134 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-135 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-136 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-137 | FIXED | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest | self-check refused a 65-byte secp256k1 base signature
+- DI-138 | SAME | ecdsasd.*; W3cEcdsaSdConformanceTest, ParityProofsTest, ReviewDec4Test, NumberRoundTripTest
+- DI-139 | SAME | ecdsasd.Pointer; PointerGo190Test, ParityProofsTest, W3cEcdsaSdConformanceTest
+- DI-140 | SAME | ecdsasd.Pointer; PointerGo190Test, ParityProofsTest, W3cEcdsaSdConformanceTest
+- DI-141 | SAME | ecdsasd.Pointer; PointerGo190Test, ParityProofsTest, W3cEcdsaSdConformanceTest
+- DI-142 | SAME | ecdsasd.Pointer; PointerGo190Test, ParityProofsTest, W3cEcdsaSdConformanceTest
+- DI-143 | SAME | ecdsasd.Pointer; PointerGo190Test, ParityProofsTest, W3cEcdsaSdConformanceTest
+- DI-144 | SAME | ecdsasd.Pointer; PointerGo190Test, ParityProofsTest, W3cEcdsaSdConformanceTest
+- DI-145 | SAME | ecdsasd.Pointer; PointerGo190Test, ParityProofsTest, W3cEcdsaSdConformanceTest
+- DI-146 | SAME | ecdsasd.Pointer; PointerGo190Test, ParityProofsTest, W3cEcdsaSdConformanceTest
+- DI-147 | SAME | ecdsasd.Pointer; PointerGo190Test, ParityProofsTest, W3cEcdsaSdConformanceTest
+- DI-148 | N/A | ecdsasd.Pointer; PointerGo190Test, ParityProofsTest, W3cEcdsaSdConformanceTest | later Go fix #190 kept: caller pointers are all checked and need a leading '/'; stored mandatory pointers are still read like v1.14.1
+- DI-149 | N/A | ecdsasd.Pointer; PointerGo190Test, ParityProofsTest, W3cEcdsaSdConformanceTest | later Go fix #190 kept: caller pointers are all checked and need a leading '/'; stored mandatory pointers are still read like v1.14.1
+- DI-150 | FIXED | ecdsasd.Pointer; PointerGo190Test, ParityProofsTest, W3cEcdsaSdConformanceTest | non-ASCII digits were array indexes
+- DI-151 | SAME | ecdsasd.Pointer; PointerGo190Test, ParityProofsTest, W3cEcdsaSdConformanceTest
+- DI-152 | N/A | ecdsasd.Pointer; PointerGo190Test, ParityProofsTest, W3cEcdsaSdConformanceTest | later Go fix #190 kept: null items copied from the document stay
+- DI-153 | SAME | ecdsasd.Pointer; PointerGo190Test, ParityProofsTest, W3cEcdsaSdConformanceTest
+- DI-154 | SAME | ecdsasd.Pointer; PointerGo190Test, ParityProofsTest, W3cEcdsaSdConformanceTest
+- DI-155 | SAME | ecdsasd.Pointer; PointerGo190Test, ParityProofsTest, W3cEcdsaSdConformanceTest
+- DI-156 | N/A | ecdsasd.Pointer; PointerGo190Test, ParityProofsTest, W3cEcdsaSdConformanceTest | later Go fix #190 kept: the error quotes at most 64 characters
+- DI-158 | SAME | ecdsasd.Pointer; PointerGo190Test, ParityProofsTest, W3cEcdsaSdConformanceTest
+- DI-159 | N/A | ecdsasd.Pointer; PointerGo190Test, ParityProofsTest, W3cEcdsaSdConformanceTest | later Go fix #190 kept: caller pointers are all checked and need a leading '/'; stored mandatory pointers are still read like v1.14.1
+- DI-160 | N/A | ecdsasd.Pointer; PointerGo190Test, ParityProofsTest, W3cEcdsaSdConformanceTest | later Go fix #190 kept: caller pointers are all checked and need a leading '/'; stored mandatory pointers are still read like v1.14.1
+- DI-161 | SAME | processor.JsonLdSdProcessor / GoCanon; GoCanonicalizeCasesTest, GoCanonicalizationFactsTest
+- DI-162 | SAME | processor.JsonLdSdProcessor / GoCanon; GoCanonicalizeCasesTest, GoCanonicalizationFactsTest
+- DI-163 | SAME | processor.JsonLdSdProcessor / GoCanon; GoCanonicalizeCasesTest, GoCanonicalizationFactsTest
+- DI-164 | SAME | processor.JsonLdSdProcessor / GoCanon; GoCanonicalizeCasesTest, GoCanonicalizationFactsTest
+- DI-165 | SAME | processor.JsonLdSdProcessor / GoCanon; GoCanonicalizeCasesTest, GoCanonicalizationFactsTest
+- DI-166 | SAME | processor.JsonLdSdProcessor / GoCanon; GoCanonicalizeCasesTest, GoCanonicalizationFactsTest
+- DI-167 | SAME | processor.JsonLdSdProcessor / GoCanon; GoCanonicalizeCasesTest, GoCanonicalizationFactsTest
+- DI-168 | SAME | processor.JsonLdSdProcessor / GoCanon; GoCanonicalizeCasesTest, GoCanonicalizationFactsTest
+- DI-169 | SAME | processor.JsonLdSdProcessor / GoCanon; GoCanonicalizeCasesTest, GoCanonicalizationFactsTest
+- DI-170 | SAME | processor.JsonLdSdProcessor / GoCanon; GoCanonicalizeCasesTest, GoCanonicalizationFactsTest
+- DI-171 | SAME | processor.JsonLdSdProcessor / GoCanon; GoCanonicalizeCasesTest, GoCanonicalizationFactsTest
+- DI-172 | SAME | processor.JsonLdSdProcessor / GoCanon; GoCanonicalizeCasesTest, GoCanonicalizationFactsTest
+- DI-173 | SAME | processor.JsonLdSdProcessor / GoCanon; GoCanonicalizeCasesTest, GoCanonicalizationFactsTest
+- DI-174 | SAME | processor.JsonLdSdProcessor / GoCanon; GoCanonicalizeCasesTest, GoCanonicalizationFactsTest
+- DI-175 | SAME | processor.JsonLdSdProcessor / GoCanon; GoCanonicalizeCasesTest, GoCanonicalizationFactsTest
+- DI-176 | SAME | processor.JsonLdSdProcessor / GoCanon; GoCanonicalizeCasesTest, GoCanonicalizationFactsTest
+- DI-177 | SAME | processor.JsonLdSdProcessor / GoCanon; GoCanonicalizeCasesTest, GoCanonicalizationFactsTest
+- DI-178 | SAME | processor.JsonLdSdProcessor / GoCanon; GoCanonicalizeCasesTest, GoCanonicalizationFactsTest
+- DI-179 | SAME | processor.Processor.canonicalizeDocument; GoCanonicalizationFactsTest, ParityProofsTest
+- DI-180 | SAME | processor.Processor.canonicalizeDocument; GoCanonicalizationFactsTest, ParityProofsTest
+- DI-181 | SAME | processor.Processor.canonicalizeDocument; GoCanonicalizationFactsTest, ParityProofsTest
+- DI-182 | SAME | processor.Processor.canonicalizeDocument; GoCanonicalizationFactsTest, ParityProofsTest
+- DI-183 | SAME | processor.Processor.canonicalizeDocument; GoCanonicalizationFactsTest, ParityProofsTest
+- DI-184 | SAME | processor.JsonLdLimits; BlankNodeWorkTest
+- DI-185 | SAME | processor.JsonLdLimits; BlankNodeWorkTest
+- DI-186 | SAME | processor.JsonLdLimits; BlankNodeWorkTest
+- DI-187 | SAME | processor.JsonLdLimits; BlankNodeWorkTest
+- DI-188 | SAME | processor.JsonLdLimits; BlankNodeWorkTest
+- DI-189 | SAME | processor.JsonLdLimits; BlankNodeWorkTest
+- DI-190 | SAME | processor.JsonLdLimits; BlankNodeWorkTest
+- DI-191 | SAME | processor.RemoteContextLoader / ContextBudget; DocumentLoaderTest
+- DI-192 | SAME | processor.RemoteContextLoader / ContextBudget; DocumentLoaderTest
+- DI-193 | SAME | processor.RemoteContextLoader / ContextBudget; DocumentLoaderTest
+- DI-194 | SAME | processor.RemoteContextLoader / ContextBudget; DocumentLoaderTest
+- DI-195 | SAME | processor.RemoteContextLoader / ContextBudget; DocumentLoaderTest
+- DI-196 | SAME | processor.RemoteContextLoader / ContextBudget; DocumentLoaderTest
+- DI-197 | SAME | processor.RemoteContextLoader / ContextBudget; DocumentLoaderTest
+- DI-198 | SAME | processor.RemoteContextLoader / ContextBudget; DocumentLoaderTest
+- DI-199 | SAME | processor.RemoteContextLoader / ContextBudget; DocumentLoaderTest
+- DI-200 | SAME | processor.RemoteContextLoader / ContextBudget; DocumentLoaderTest
+- DI-201 | SAME | processor.RemoteContextLoader / ContextBudget; DocumentLoaderTest
+- DI-202 | SAME | processor.RemoteContextLoader / ContextBudget; DocumentLoaderTest
+- DI-203 | SAME | processor.RemoteContextLoader / ContextBudget; DocumentLoaderTest
+- DI-204 | SAME | processor.RemoteContextLoader / ContextBudget; DocumentLoaderTest
+- DI-205 | SAME | processor.RemoteContextLoader / ContextBudget; DocumentLoaderTest
+- DI-206 | SAME | processor.RemoteContextLoader / ContextBudget; DocumentLoaderTest
+- DI-207 | SAME | processor.RemoteContextLoader / ContextBudget; DocumentLoaderTest
+- DI-208 | SAME | processor.RemoteContextLoader / ContextBudget; DocumentLoaderTest
+- DI-209 | SAME | processor.RemoteContextLoader / ContextBudget; DocumentLoaderTest
+- DI-210 | SAME | processor.ContextBudget; ContextTermsTest
+- DI-211 | SAME | processor.ContextBudget; ContextTermsTest
+- DI-212 | SAME | processor.ContextBudget; ContextTermsTest
+- DI-213 | SAME | processor.ContextBudget; ContextTermsTest
+- DI-214 | SAME | processor.ContextBudget; ContextTermsTest
+- DI-215 | SAME | processor.ContextBudget; ContextTermsTest
+- DI-216 | SAME | processor.ContextBudget; ContextTermsTest
+- DI-217 | SAME | processor.ContextBudget; ContextTermsTest
+- DI-218 | PORTED | crypto.Crypto; ParityProofsTest, GoLegacyAndJwsFixturesTest | were missing or stubs throwing UnsupportedOperationException
+- DI-219 | PORTED | crypto.Crypto; ParityProofsTest, GoLegacyAndJwsFixturesTest | were missing or stubs throwing UnsupportedOperationException
+- DI-220 | PORTED | crypto.Crypto; ParityProofsTest, GoLegacyAndJwsFixturesTest | were missing or stubs throwing UnsupportedOperationException
+- DI-221 | PORTED | crypto.Crypto; ParityProofsTest, GoLegacyAndJwsFixturesTest | were missing or stubs throwing UnsupportedOperationException
+- DI-222 | PORTED | crypto.Crypto; ParityProofsTest, GoLegacyAndJwsFixturesTest | were missing or stubs throwing UnsupportedOperationException
+- DI-223 | FIXED | crypto.Crypto; ParityProofsTest, GoLegacyAndJwsFixturesTest | bad key / hex / length is an error, not false
+- DI-224 | PORTED | crypto.Crypto; ParityProofsTest, GoLegacyAndJwsFixturesTest | were missing or stubs throwing UnsupportedOperationException
+- DI-225 | SAME | crypto.Crypto; ParityProofsTest, GoLegacyAndJwsFixturesTest
+- DI-226 | SAME | crypto.Crypto; ParityProofsTest, GoLegacyAndJwsFixturesTest
+- DI-227 | SAME | vc.CredentialSupport.validateSchema; ParitySchemaTest, VcGoParityTest
+- DI-228 | SAME | vc.CredentialSupport.validateSchema; ParitySchemaTest, VcGoParityTest
+- DI-229 | SAME | vc.CredentialSupport.validateSchema; ParitySchemaTest, VcGoParityTest
+- DI-230 | SAME | vc.CredentialSupport.validateSchema; ParitySchemaTest, VcGoParityTest
+- DI-231 | SAME | vc.CredentialSupport.validateSchema; ParitySchemaTest, VcGoParityTest
+- DI-232 | SAME | vc.CredentialSupport.validateSchema; ParitySchemaTest, VcGoParityTest
+- DI-233 | SAME | vc.CredentialSupport.validateSchema; ParitySchemaTest, VcGoParityTest
+- DI-234 | SAME | vc.CredentialSupport.validateSchema; ParitySchemaTest, VcGoParityTest
+- DI-235 | SAME | didv2.Rfc8785; Rfc8785GoParityTest, Base64UrlAndNumberTest
+- DI-236 | SAME | didv2.Rfc8785; Rfc8785GoParityTest, Base64UrlAndNumberTest
+- DI-237 | SAME | didv2.Rfc8785; Rfc8785GoParityTest, Base64UrlAndNumberTest
+- DI-238 | SAME | didv2.Rfc8785; Rfc8785GoParityTest, Base64UrlAndNumberTest
+- DI-239 | SAME | didv2.Rfc8785; Rfc8785GoParityTest, Base64UrlAndNumberTest
+- DI-240 | SAME | didv2.Rfc8785; Rfc8785GoParityTest, Base64UrlAndNumberTest
+- DI-241 | SAME | didv2.Rfc8785; Rfc8785GoParityTest, Base64UrlAndNumberTest
+- DI-242 | NOT DONE | no manual run of Java output against @digitalbazaar/vc; covered only by the W3C and Go vectors
+- DI-243 | NOT DONE | the W3C VC API example server is not written, so w3c/vc-di-ecdsa-test-suite was not run
+- DI-245 | N/A | vccontract example, owned by module 10
+
+## JwtProof2020 binding (differs from Go on purpose)
+
+The token's `vc`/`vp` claim, or the payload itself, must equal the document without `proof`; `iss`, `sub`, `jti`, `nbf`, `exp` may carry the matching members. See `common/crypto/JwtProofBinding`.

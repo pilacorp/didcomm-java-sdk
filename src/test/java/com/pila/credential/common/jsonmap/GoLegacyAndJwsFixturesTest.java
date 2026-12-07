@@ -46,9 +46,25 @@ class GoLegacyAndJwsFixturesTest {
                 } catch (Exception e) {
                     ok = false;
                 }
+                // The JwtProof2020 fixtures carry the token {"vc":{"x":1}} on an unrelated credential. Go accepts
+                // that (it never compares them); Java refuses, and agrees with Go on the signature itself.
+                if (name.startsWith("jwtproof_")) {
+                    assertEquals(false, ok, name);
+                    assertEquals(goVerified, signatureOk(m, doc), name);
+                    return;
+                }
                 assertEquals(goVerified, ok, name);
             }));
         }
         return tests;
+    }
+
+    private static boolean signatureOk(JSONMap m, DIDDocument doc) throws Exception {
+        String[] parts = ((String) ((Map<?, ?>) m.get("proof")).get("jwt")).split("\\.");
+        var key = (org.bouncycastle.jce.interfaces.ECPublicKey) com.pila.credential.common.verificationmethod
+                .VerificationMethodMaterial.ecPublicKeyFromEntry(doc.getVerificationMethod().get(0));
+        return com.pila.credential.common.crypto.Crypto.verifySignature(key.getQ().getEncoded(true),
+                (parts[0] + "." + parts[1]).getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                java.util.Base64.getUrlDecoder().decode(parts[2]));
     }
 }

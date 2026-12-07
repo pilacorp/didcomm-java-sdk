@@ -424,7 +424,8 @@ public class ReviewGapsKeyMaterialTest {
         }
         RSASignerProvider fn = RSASignerProvider.fromFunc(d -> d, "PS384");
         assertEquals("PS384", fn.algorithm());
-        assertThrows(IllegalArgumentException.class, () -> new RSASignerProvider(kp.getPrivate(), "ES256"));
+        RSASignerProvider unknown = new RSASignerProvider(kp.getPrivate(), "ES256"); // CM-109: refused when signing
+        assertThrows(IllegalArgumentException.class, () -> unknown.sign(new byte[32]));
         assertThrows(IllegalArgumentException.class, () -> RSASignerProvider.fromFunc(null, "RS256"));
     }
 

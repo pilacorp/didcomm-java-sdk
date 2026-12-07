@@ -34,7 +34,8 @@ public class JWTVerifier {
 
     private static final String ALG_ES256K = "ES256K";
     private static final String ALG_ES256 = "ES256";
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectMapper MAPPER = new ObjectMapper()
+            .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS); // Go Unmarshal
 
     private final CredentialResolver resolver;
 

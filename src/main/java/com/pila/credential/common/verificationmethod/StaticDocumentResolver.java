@@ -12,15 +12,13 @@ public final class StaticDocumentResolver implements CredentialResolver {
 
     public StaticDocumentResolver(DIDDocument... docs) {
         for (DIDDocument d : docs) {
-            if (d != null && d.getId() != null && !d.getId().isEmpty()) {
-                register(d);
-            }
+            register(d);
         }
     }
 
     public StaticDocumentResolver register(DIDDocument doc) {
         if (doc == null || doc.getId() == null || doc.getId().isEmpty()) {
-            throw new IllegalArgumentException("DID document id is required");
+            return this; // Go Add ignores it
         }
         documents.put(doc.getId(), doc);
         return this;

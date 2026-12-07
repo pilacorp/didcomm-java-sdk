@@ -15,23 +15,9 @@ import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.bouncycastle.math.ec.ECPoint;
 
 /**
- * Cryptographic operations for credential signing and verification.
- * Note: This is a placeholder. Full implementation requires secp256k1 library.
+ * Cryptographic operations for credential signing and verification (Go {@code credential/common/crypto}).
  */
 public class Crypto {
-
-    /**
-     * Signs data using ECDSA with secp256k1.
-     * 
-     * @param signData   The data to sign
-     * @param privKeyHex The private key in hex format
-     * @return The signature bytes (65 bytes: r, s, v)
-     */
-    public static byte[] ecdsaSign(byte[] signData, String privKeyHex) throws Exception {
-        // TODO: Implement using BouncyCastle or similar secp256k1 library
-        throw new UnsupportedOperationException(
-                "ECDSA signing not yet implemented. Requires secp256k1 library.");
-    }
 
     private static final String CURVE_NAME = "secp256k1";
 
@@ -90,17 +76,24 @@ public class Crypto {
     /**
      * Go's {@code ECDSAVerifySignature}: a hex signature of exactly 64 or 65 bytes (the recovery byte
      * is dropped) checked over the digest on the key's own curve.
+     *
+     * @throws Exception on a null key, bad hex or another length; a mismatch is {@code false}
      */
-    public static boolean verifyEcdsaHex(java.security.PublicKey publicKey, String signatureHex, byte[] digest32) {
-        try {
-            byte[] sig = Hex.decode(signatureHex);
-            if (sig.length == 65) {
-                sig = extract(sig, 0, 64);
-            }
-            return sig.length == 64 && verifyEcdsaRaw(publicKey, digest32, sig);
-        } catch (Exception e) {
-            return false;
+    public static boolean verifyEcdsaHex(java.security.PublicKey publicKey, String signatureHex, byte[] digest32)
+            throws Exception {
+        if (publicKey == null) {
+            throw new Exception("public key is nil");
         }
+        byte[] sig;
+        try {
+            sig = Hex.decodeStrict(signatureHex);
+        } catch (Exception e) {
+            throw new Exception("failed to decode signature: " + e.getMessage(), e);
+        }
+        if (sig.length != 64 && sig.length != 65) {
+            throw new Exception("invalid signature length: got " + sig.length + ", want 64 or 65 bytes");
+        }
+        return verifyEcdsaRaw(publicKey, digest32, extract(sig, 0, 64));
     }
 
     /**
@@ -135,10 +128,12 @@ public class Crypto {
     }
 
     /**
-     * Go's {@code VerifyJwtProof}: verifies {@code req.proof.jwt} (a secp256k1 JWT) against {@code pub}.
-     * A 65-byte signature must recover to {@code pub}; a 64-byte one must verify under it and be low-S.
+     * Go's {@code VerifyJwtProof}: verifies {@code req.proof.jwt} (a secp256k1 JWT) against {@code pub}, with
+     * {@link #verifySignature}'s signature rules. Unlike Go, a validly signed token must also describe the
+     * document it is attached to ({@code req} without {@code proof}), see {@link JwtProofBinding}.
      *
-     * @throws Exception when the token is missing or malformed (Go returns an error)
+     * @return false when the signature does not verify
+     * @throws Exception when the token is missing or malformed, or says something other than the document
      */
     public static boolean verifyJwtProof(Map<String, Object> req, java.security.PublicKey pub) throws Exception {
         Object proof = req.get("proof");
@@ -153,34 +148,19 @@ public class Crypto {
         if (parts.length != 3) {
             throw new Exception("failed to extract signature and message from JWT: invalid JWT format");
         }
-        if (parts[2].indexOf('=') >= 0) {
-            throw new Exception("failed to extract signature and message from JWT: failed to decode signature");
-        }
         byte[] signature;
         try {
-            signature = java.util.Base64.getUrlDecoder().decode(parts[2]);
+            signature = com.pila.credential.common.util.Base64Url.decode(parts[2]);
         } catch (IllegalArgumentException e) {
             throw new Exception("failed to extract signature and message from JWT: failed to decode signature", e);
         }
         byte[] message = (parts[0] + "." + parts[1]).getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        if (!(pub instanceof org.bouncycastle.jce.interfaces.ECPublicKey ec) || !isSecp256k1(ec)) {
+        if (!(pub instanceof org.bouncycastle.jce.interfaces.ECPublicKey ec) || !isSecp256k1(ec)
+                || !verifySignature(ec.getQ().getEncoded(true), message, signature)) {
             return false;
         }
-        byte[] compressed = ec.getQ().getEncoded(true);
-        byte[] hash = java.security.MessageDigest.getInstance("SHA-256").digest(message);
-        if (signature.length == 65) {
-            byte[] recovered = recoverCompressed(hash, signature);
-            return recovered != null && java.util.Arrays.equals(recovered, compressed);
-        }
-        if (signature.length != 64 || message.length == 0) {
-            return false;
-        }
-        // libsecp256k1 verify (go-ethereum VerifySignature) rejects a high-S signature.
-        BigInteger s = new BigInteger(1, extract(signature, 32, 32));
-        if (s.compareTo(CURVE_SPEC.getN().shiftRight(1)) > 0) {
-            return false;
-        }
-        return verifyEcdsaRaw(pub, hash, signature);
+        JwtProofBinding.check(req, parts[1]);
+        return true;
     }
 
     private static boolean isSecp256k1(org.bouncycastle.jce.interfaces.ECPublicKey k) {
@@ -189,7 +169,7 @@ public class Crypto {
     }
 
     /** go-ethereum {@code Ecrecover}: the compressed public key a 65-byte r||s||v signature recovers to, or null. */
-    private static byte[] recoverCompressed(byte[] hash, byte[] sig65) {
+    public static byte[] recoverCompressed(byte[] hash, byte[] sig65) {
         try {
             BigInteger n = CURVE_SPEC.getN();
             BigInteger r = new BigInteger(1, extract(sig65, 0, 32));
@@ -310,56 +290,104 @@ public class Crypto {
         return java.util.Arrays.equals(md.digest(), h);
     }
 
-    /**
-     * Verifies a JSON signature.
-     * 
-     * @param publicKeyBytes The public key bytes
-     * @param message        The message bytes
-     * @param signatureBytes The signature bytes
-     * @return true if signature is valid
-     */
-    public static boolean verifyJSONSignature(byte[] publicKeyBytes, byte[] message, byte[] signatureBytes) {
-        // TODO: Implement JSON signature verification
-        throw new UnsupportedOperationException(
-                "JSON signature verification not yet implemented.");
+    /** Go {@code KeyToBytes}: hex to bytes, the "0x" prefix required. */
+    public static byte[] keyToBytes(String keyHex) throws Exception {
+        if (keyHex == null || !keyHex.startsWith("0x")) {
+            throw new IllegalArgumentException("key is not in hex format");
+        }
+        return Hex.decodeStrict(keyHex.substring(2));
+    }
+
+    /** Go {@code ParsePrivateKey}: exactly 32 bytes, a secp256k1 scalar in [1, n-1]. */
+    public static java.security.PrivateKey parsePrivateKey(byte[] privateKey) throws Exception {
+        if (privateKey == null || privateKey.length != 32) {
+            throw new IllegalArgumentException("private key must be 32 bytes");
+        }
+        BigInteger d = new BigInteger(1, privateKey);
+        if (d.signum() == 0 || d.compareTo(CURVE_SPEC.getN()) >= 0) {
+            throw new IllegalArgumentException("invalid private key");
+        }
+        return KeyFactory.getInstance("EC", "BC")
+                .generatePrivate(new org.bouncycastle.jce.spec.ECPrivateKeySpec(d, CURVE_SPEC));
+    }
+
+    /** Go {@code SignMessage}: hex r||s||v over SHA-256(message). */
+    public static String signMessage(byte[] privateKey, byte[] message) throws Exception {
+        parsePrivateKey(privateKey);
+        return Hex.toHexString(new com.pila.credential.common.signer.DefaultSignerProvider(
+                Hex.toHexString(privateKey)).sign(sha256(message)));
     }
 
     /**
-     * Converts a key string to bytes.
-     * 
-     * @param keyHex The key in hex format (with or without 0x prefix)
-     * @return The key bytes
+     * Go {@code VerifySignature}: secp256k1 over SHA-256(message) with a 33-byte compressed key. A 65-byte
+     * signature must recover to that key; a 64-byte one must verify and be low-S.
      */
-    public static byte[] keyToBytes(String keyHex) throws Exception {
-        if (keyHex == null || keyHex.isEmpty()) {
-            throw new IllegalArgumentException("key is not in hex format");
+    public static boolean verifySignature(byte[] publicKey, byte[] message, byte[] signature) {
+        if (publicKey == null || publicKey.length != 33 || message == null || message.length == 0
+                || signature == null) {
+            return false;
         }
-
-        String hex = keyHex.startsWith("0x") ? keyHex.substring(2) : keyHex;
-
-        if (hex.length() % 2 != 0) {
-            throw new IllegalArgumentException("Invalid hex string length");
+        try {
+            byte[] hash = sha256(message);
+            if (signature.length == 65) {
+                return java.util.Arrays.equals(recoverCompressed(hash, signature), publicKey);
+            }
+            // libsecp256k1 verify (go-ethereum VerifySignature) rejects a high-S signature.
+            if (signature.length != 64
+                    || new BigInteger(1, extract(signature, 32, 32)).compareTo(CURVE_SPEC.getN().shiftRight(1)) > 0) {
+                return false;
+            }
+            PublicKey key = KeyFactory.getInstance("EC", "BC").generatePublic(
+                    new org.bouncycastle.jce.spec.ECPublicKeySpec(CURVE_SPEC.getCurve().decodePoint(publicKey),
+                            CURVE_SPEC));
+            return verifyEcdsaRaw(key, hash, signature);
+        } catch (Exception e) {
+            return false;
         }
+    }
 
-        byte[] bytes = new byte[hex.length() / 2];
-        for (int i = 0; i < hex.length(); i += 2) {
-            bytes[i / 2] = (byte) ((Character.digit(hex.charAt(i), 16) << 4)
-                    + Character.digit(hex.charAt(i + 1), 16));
+    /** Go {@code VerifyJSONSignature}: RFC 8785 transform, then {@link #verifySignature}. */
+    public static boolean verifyJSONSignature(byte[] publicKeyBytes, byte[] message, byte[] signatureBytes) {
+        try {
+            return verifySignature(publicKeyBytes, com.pila.credential.didv2.Rfc8785.transform(message),
+                    signatureBytes);
+        } catch (Exception e) {
+            return false;
         }
-        return bytes;
+    }
+
+    /** Go {@code VerifyP256}: exactly 64 bytes over a digest; high-S accepted. */
+    public static boolean verifyP256(java.security.PublicKey publicKey, byte[] digest32, byte[] signature) {
+        return verifyEcdsaRaw(publicKey, digest32, signature);
+    }
+
+    /** Go {@code VerifyKeyPair}: does the public key belong to the private key. */
+    public static boolean verifyKeyPair(java.security.interfaces.ECPrivateKey privateKey,
+            java.security.interfaces.ECPublicKey publicKey) {
+        java.security.spec.ECPoint w = publicKey.getW();
+        ECPoint derived = org.bouncycastle.jcajce.provider.asymmetric.util.EC5Util
+                .convertCurve(privateKey.getParams().getCurve())
+                .createPoint(privateKey.getParams().getGenerator().getAffineX(),
+                        privateKey.getParams().getGenerator().getAffineY())
+                .multiply(privateKey.getS()).normalize();
+        return derived.getAffineXCoord().toBigInteger().equals(w.getAffineX())
+                && derived.getAffineYCoord().toBigInteger().equals(w.getAffineY());
+    }
+
+    /** Go {@code VerifyKeyPairFromHex}: secp256k1, private key without "0x", public key compressed or not. */
+    public static boolean verifyKeyPairFromHex(String privateKeyHex, String publicKeyHex) throws Exception {
+        java.security.PrivateKey priv = parsePrivateKey(Hex.decodeStrict(privateKeyHex));
+        ECPoint pub = CURVE_SPEC.getCurve().decodePoint(Hex.decodeStrict(publicKeyHex));
+        ECPoint derived = CURVE_SPEC.getG()
+                .multiply(((java.security.interfaces.ECPrivateKey) priv).getS()).normalize();
+        return derived.equals(pub.normalize());
+    }
+
+    private static byte[] sha256(byte[] data) throws Exception {
+        return MessageDigest.getInstance("SHA-256").digest(data);
     }
 
     // ----------------- Helper functions -----------------
-
-    private static boolean isDer(byte[] sig) {
-        return sig.length > 0 && sig[0] == 0x30;
-    }
-
-    private static byte[] rawToDer(byte[] raw) {
-        BigInteger r = new BigInteger(1, extract(raw, 0, 32));
-        BigInteger s = new BigInteger(1, extract(raw, 32, 32));
-        return encodeDer(r, s);
-    }
 
     private static byte[] extract(byte[] src, int start, int len) {
         byte[] out = new byte[len];

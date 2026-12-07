@@ -20,6 +20,9 @@ public final class EcdsaSd {
 
     public static String createBaseProof(Map<String, Object> document, Map<String, Object> proofConfig,
             List<String> mandatoryPointers, SignerProvider issuerSigner, PublicKey issuerPub) throws Exception {
+        if (mandatoryPointers == null) {
+            mandatoryPointers = List.of();
+        }
         Pointer.checkPointers(document, mandatoryPointers);
         return Sign.createBaseProof(document, proofConfig, mandatoryPointers, issuerSigner, issuerPub);
     }
@@ -29,6 +32,9 @@ public final class EcdsaSd {
 
     public static DeriveResult deriveProofPair(Map<String, Object> document, String baseProofValue,
             List<String> selectivePointers) throws Exception {
+        if (selectivePointers == null) {
+            selectivePointers = List.of();
+        }
         Pointer.checkPointers(document, selectivePointers);
         Disclose.DisclosureData dd = Disclose.createDisclosureData(document, baseProofValue, selectivePointers);
         ProofValue.SpecDerivedProof dp = new ProofValue.SpecDerivedProof();

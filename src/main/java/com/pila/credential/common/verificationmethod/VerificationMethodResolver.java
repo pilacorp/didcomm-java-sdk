@@ -3,7 +3,6 @@ package com.pila.credential.common.verificationmethod;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.net.URI;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -57,8 +56,10 @@ public class VerificationMethodResolver implements CredentialResolver {
 
     @Override
     public DIDDocument resolveDocument(String did) throws Exception {
-        String encodedDID = URLEncoder.encode(did, StandardCharsets.UTF_8);
-        String apiURL = baseURL + "/" + encodedDID;
+        if (did == null || did.isEmpty()) {
+            throw new Exception("did is empty");
+        }
+        String apiURL = baseURL + "/" + pathEscape(did);
 
         URI uri = new URI(apiURL);
         String scheme = uri.getScheme();
@@ -98,6 +99,20 @@ public class VerificationMethodResolver implements CredentialResolver {
             }
         }
         return doc;
+    }
+
+    /** Go {@code url.PathEscape}: ':' and the other pchar delimiters stay; '/', '?', '#', ';' and ',' do not. */
+    static String pathEscape(String s) {
+        StringBuilder out = new StringBuilder();
+        for (byte b : s.getBytes(StandardCharsets.UTF_8)) {
+            char c = (char) (b & 0xff);
+            if (c < 128 && (Character.isLetterOrDigit(c) || "-_.~$&+=:@".indexOf(c) >= 0)) {
+                out.append(c);
+            } else {
+                out.append(String.format("%%%02X", b & 0xff));
+            }
+        }
+        return out.toString();
     }
 
     public boolean checkVerificationMethod(String privateKey, String verificationMethod) throws Exception {

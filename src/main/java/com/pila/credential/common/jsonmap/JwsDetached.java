@@ -27,7 +27,7 @@ public final class JwsDetached {
     }
 
     public static String algFromEncodedHeader(String encHeader) throws Exception {
-        byte[] headerBytes = URL_DECODER.decode(encHeader);
+        byte[] headerBytes = com.pila.credential.common.util.Base64Url.decode(encHeader);
         Map<String, Object> hdr = MAPPER.readValue(headerBytes, new TypeReference<Map<String, Object>>() {
         });
         Object alg = hdr.get("alg");

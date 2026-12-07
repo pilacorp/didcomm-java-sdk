@@ -3,20 +3,20 @@ package com.pila.credential.common.sdjwt;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Random;
 
 /**
  * Build SD-JWT disclosures at issuing time.
  */
 public final class SDJWTDisclosure {
 
-    private static final Random SHUFFLE_RANDOM = new Random();
+    private static final java.security.SecureRandom SHUFFLE_RANDOM = new java.security.SecureRandom();
 
     private SDJWTDisclosure() {
     }
 
     public static SDJWTResult buildDisclosures(BuildDisclosuresInput input) throws Exception {
-        String sdAlg = input.hashAlgorithm != null ? input.hashAlgorithm : SDJWT.DEFAULT_HASH_ALGORITHM;
+        String sdAlg = input.hashAlgorithm != null && !input.hashAlgorithm.isEmpty()
+                ? input.hashAlgorithm : SDJWT.DEFAULT_HASH_ALGORITHM;
         if (!SDJWT.isSupportedHashAlgorithm(sdAlg)) {
             throw new Exception("unsupported hash algorithm \"" + sdAlg + "\"");
         }
@@ -82,8 +82,8 @@ public final class SDJWTDisclosure {
 
     private static List<Object> buildDisclosureArray(ResolvedTarget resolved, String salt) {
         return switch (resolved.kind) {
-            case ObjectField, ArrayContainer -> List.of(salt, resolved.fieldName, resolved.value);
-            case ArrayElem -> List.of(salt, resolved.value);
+            case ObjectField, ArrayContainer -> java.util.Arrays.asList(salt, resolved.fieldName, resolved.value);
+            case ArrayElem -> java.util.Arrays.asList(salt, resolved.value);
         };
     }
 
@@ -133,12 +133,14 @@ public final class SDJWTDisclosure {
     }
 
     @SuppressWarnings("unchecked")
-    private static void applyDecoyToObjectField(ResolvedTarget resolved, List<String> hashes) {
+    private static void applyDecoyToObjectField(ResolvedTarget resolved, List<String> hashes) throws Exception {
         Map<String, Object> target;
-        if (resolved.value instanceof Map<?, ?> map && !(resolved.value instanceof List<?>)) {
+        if (resolved.value == null) { // the root, or a JSON null: the parent object takes the decoys
+            target = (Map<String, Object>) resolved.parent;
+        } else if (resolved.value instanceof Map<?, ?>) {
             target = (Map<String, Object>) resolved.value;
         } else {
-            target = (Map<String, Object>) resolved.parent;
+            throw new Exception("decoy target value is not an object");
         }
         for (String h : hashes) {
             appendSD(target, h);
@@ -272,7 +274,7 @@ public final class SDJWTDisclosure {
             } catch (NumberFormatException e) {
                 throw new Exception("invalid index \"" + idxStr + "\" in path \"" + path + "\"");
             }
-            if (!String.valueOf(i).equals(idxStr)) {
+            if (!idxStr.matches("[+-]?[0-9]+")) { // parseInt also takes non-ASCII digits; Go does not
                 throw new Exception("invalid index \"" + idxStr + "\" in path \"" + path + "\"");
             }
             PathSegment seg = new PathSegment();
