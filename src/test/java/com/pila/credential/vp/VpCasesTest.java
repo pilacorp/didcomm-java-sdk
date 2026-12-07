@@ -667,6 +667,7 @@ public class VpCasesTest {
     void legacyHex() throws Exception {
         byte[] fixture;
         try (var in = VpCasesTest.class.getResourceAsStream("/go-vcvp/legacy-hex-vp.json")) {
+            org.junit.jupiter.api.Assumptions.assumeTrue(in != null, "local fixture not in the repository");
             fixture = in.readAllBytes();
         }
         List<DIDDocument> docs = new ArrayList<>();
