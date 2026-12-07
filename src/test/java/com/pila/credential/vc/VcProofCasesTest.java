@@ -124,7 +124,10 @@ public class VcProofCasesTest {
         for (Object[] wrong : new Object[][] {{ISSUER, otherP256()}, {SECP, p256()}, {ISSUER, secp()}}) {
             JSONCredential c = JSONCredential.newJSONCredential(contents((String) wrong[0]));
             byte[] before = c.getContents();
-            refused("does not verify", () -> c.addProofByProvider((SignerProvider) wrong[1], opts()));
+            // Go jsonmap.go:249: the 65-byte secp256k1 signature is refused before any verify on a P-256 method
+            String why = ISSUER.equals(wrong[0]) && ((SignerProvider) wrong[1]).sign(new byte[32]).length == 65
+                    ? "expects a 64-byte" : "does not verify";
+            refused(why, () -> c.addProofByProvider((SignerProvider) wrong[1], opts()));
             assertArrayEquals(before, c.getContents());
         }
         ECDSASDCredential sd = ECDSASDCredential.newCredential(contents(ISSUER));
@@ -493,7 +496,7 @@ public class VcProofCasesTest {
         // r||s that Go v1.14.1 produces for this key over SHA-256("parity")
         assertEquals("d4a45ce9b8f870c4a32900a3596a06ed98051c13116e1184484b002d30e5adb1"
                 + "6998b7076ca5f6101f719c399c0b396e4b9c0c08e7c20c087ed6f88dd2f45619",
-                hex(secp().sign(sha256("parity".getBytes(StandardCharsets.UTF_8)))));
+                hex(java.util.Arrays.copyOf(secp().sign(sha256("parity".getBytes(StandardCharsets.UTF_8))), 64)));
         assertThrows(IllegalArgumentException.class, () -> provided.addCustomProof(null, opts()));
         refused("cannot be empty", () -> provided.addCustomProof(raw(new byte[0]), opts()));
 
