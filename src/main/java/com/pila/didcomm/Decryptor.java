@@ -1,57 +1,64 @@
 package com.pila.didcomm;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.util.Base64;
-import java.util.Map;
 
 public final class Decryptor {
     private Decryptor() {}
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final Base64.Decoder URL_DECODER = Base64.getUrlDecoder();
+    private static final ObjectMapper MAPPER = new ObjectMapper()
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
+    /**
+     * Opens the envelope with the shared secret (Go {@code didcomm.DecryptJWE}); {@code protected} is ignored.
+     * Go's second attempt for "old" messages is not ported: it repeats the first one and always fails.
+     *
+     * @throws IllegalArgumentException on a malformed envelope, a bad key or a failed authentication
+     */
     public static String decrypt(String jweStr, byte[] sharedKey) {
+        JsonNode jwe;
         try {
-            Map<?,?> jwe = MAPPER.readValue(jweStr, Map.class);
-            byte[] iv = URL_DECODER.decode((String) jwe.get("iv"));
-            byte[] ciphertext = URL_DECODER.decode((String) jwe.get("ciphertext"));
-            byte[] tag = URL_DECODER.decode((String) jwe.get("tag"));
-
-            // Try with real tag first
-            try {
-                byte[] ciphertextWithTag = new byte[ciphertext.length + tag.length];
-                System.arraycopy(ciphertext, 0, ciphertextWithTag, 0, ciphertext.length);
-                System.arraycopy(tag, 0, ciphertextWithTag, ciphertext.length, tag.length);
-
-                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-                SecretKeySpec keySpec = new SecretKeySpec(sharedKey, "AES");
-                GCMParameterSpec gcmSpec = new GCMParameterSpec(128, iv);
-                cipher.init(Cipher.DECRYPT_MODE, keySpec, gcmSpec);
-                byte[] plaintext = cipher.doFinal(ciphertextWithTag);
-                return new String(plaintext);
-            } catch (Exception e) {
-                // Fallback to mock tag for backward compatibility (Go uses sharedKey[:16]).
-                byte[] mockTag = new byte[16];
-                System.arraycopy(sharedKey, 0, mockTag, 0, Math.min(16, sharedKey.length));
-                byte[] ciphertextWithMockTag = new byte[ciphertext.length + mockTag.length];
-                System.arraycopy(ciphertext, 0, ciphertextWithMockTag, 0, ciphertext.length);
-                System.arraycopy(mockTag, 0, ciphertextWithMockTag, ciphertext.length, mockTag.length);
-
-                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-                SecretKeySpec keySpec = new SecretKeySpec(sharedKey, "AES");
-                GCMParameterSpec gcmSpec = new GCMParameterSpec(128, iv);
-                cipher.init(Cipher.DECRYPT_MODE, keySpec, gcmSpec);
-                byte[] plaintext = cipher.doFinal(ciphertextWithMockTag);
-                return new String(plaintext);
-            }
+            jwe = MAPPER.readTree(jweStr);
         } catch (Exception e) {
-            throw new RuntimeException(e);
+            throw new IllegalArgumentException("unmarshal error: " + e.getMessage(), e);
+        }
+        if (jwe == null || !jwe.isObject()) {
+            throw new IllegalArgumentException("unmarshal error: not a JSON object");
+        }
+        byte[] iv = field(jwe, "iv");
+        byte[] ciphertext = field(jwe, "ciphertext");
+        byte[] tag = field(jwe, "tag");
+        if (iv.length != 12 || tag.length != 16) {
+            throw new IllegalArgumentException("decryption failed: iv must be 12 bytes and tag 16 bytes");
+        }
+        try {
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(sharedKey, "AES"), new GCMParameterSpec(128, iv));
+            cipher.update(ciphertext);
+            return new String(cipher.doFinal(tag), StandardCharsets.UTF_8);
+        } catch (GeneralSecurityException e) {
+            throw new IllegalArgumentException("decryption failed: " + e.getMessage(), e);
+        }
+    }
+
+    /** Unpadded base64url, as Go's RawURLEncoding (the JDK decoder alone would accept padding). */
+    private static byte[] field(JsonNode jwe, String name) {
+        JsonNode n = jwe.get(name);
+        if (n == null || !n.isTextual() || n.asText().indexOf('=') >= 0) {
+            throw new IllegalArgumentException("base64url decode error: " + name);
+        }
+        try {
+            return Base64.getUrlDecoder().decode(n.asText());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("base64url decode error: " + name + ": " + e.getMessage(), e);
         }
     }
 }
-
-
