@@ -1,5 +1,7 @@
 package com.pila.credential.digitalcredential.didresolver;
 
+import com.pila.credential.digitalcredential.issuerkey.IssuerKey;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.pila.credential.digitalcredential.didresolver.DidResolver.*;
