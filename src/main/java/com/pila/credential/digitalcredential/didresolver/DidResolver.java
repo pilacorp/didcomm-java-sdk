@@ -4,6 +4,8 @@ import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.pila.credential.digitalcredential.issuerkey.IssuerKey;
+import com.pila.credential.digitalcredential.issuerkey.IssuerKeyResolver;
 
 import java.security.PublicKey;
 import java.time.Instant;
@@ -23,11 +25,7 @@ import com.pila.credential.common.util.Rfc3339;
  * and accepted by {@link #defaultAcceptKey} or the caller's {@link AcceptKey}. Every {@link #keys} makes one
  * resolution: nothing is cached, so a revocation is seen on the next call.
  */
-public final class DidResolver {
-    /** One published key: its kid (absolute verification method URL) and the key. */
-    public record IssuerKey(String kid, PublicKey key) {
-    }
-
+public final class DidResolver implements IssuerKeyResolver {
     /** DID resolution over any transport; returns a resolution result or a DID document alone, as JSON. */
     @FunctionalInterface
     public interface Transport {
@@ -44,14 +42,16 @@ public final class DidResolver {
     }
 
     /** iss is not accepted at all (not a DID, or the resolver refuses the DID or its method). */
-    public static class IssuerNotSupportedException extends Exception {
+    public static class IssuerNotSupportedException
+            extends com.pila.credential.digitalcredential.issuerkey.IssuerNotSupportedException {
         public IssuerNotSupportedException(String m) {
             super(m);
         }
     }
 
     /** The resolver answered, and the answer gives no usable key (not found, deactivated, invalid document). */
-    public static class NoUsableKeyException extends Exception {
+    public static class NoUsableKeyException
+            extends com.pila.credential.digitalcredential.issuerkey.NoUsableKeyException {
         public NoUsableKeyException(String m) {
             super(m);
         }
@@ -99,6 +99,7 @@ public final class DidResolver {
     }
 
     /** The keys the DID document of {@code iss} lists under assertionMethod, possibly none. */
+    @Override
     public List<IssuerKey> keys(String iss) throws Exception {
         return keys(iss, Instant.now());
     }
