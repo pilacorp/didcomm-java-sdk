@@ -180,8 +180,7 @@ public final class LabelMap {
             c14nToNew.put(canonicalIdMap.get(e.getKey()), e.getValue());
         }
         List<String> out = new ArrayList<>(relabelBlankNodes(canon.nquads(), c14nToNew));
-        out.sort(String::compareTo);
-        return new LabelReplacementResult(out, labelMap, canonicalIdMap);
+        return new LabelReplacementResult(Processor.sortNQuads(out), labelMap, canonicalIdMap);
     }
 
     private static Map<String, String> createHmacLabelMap(Map<String, String> canonicalIdMap, byte[] hmacKey)

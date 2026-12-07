@@ -1,0 +1,6 @@
+{
+  "protected": "eyJhbGciOiJFQ0RILUVTIiwiY3J2Ijoic2VjcDI1NmsxIiwiZW5jIjoiQTI1NkdDTSIsInR5cCI6ImFwcGxpY2F0aW9uL2RpZGNvbW0tZW5jcnlwdGVkK2pzb24ifQ",
+  "iv": "ekGeehd8HpNqlcvS",
+  "ciphertext": "P7f_yMwJkIE4d7CZBFEEKL0hcfHWjC4sfa7wLEPutCAk22WcFLOUxVfh5we1xCHptO5iNFgDnFWFcg",
+  "tag": "DOVbh_SHECZd0GVpEP8iCg"
+}

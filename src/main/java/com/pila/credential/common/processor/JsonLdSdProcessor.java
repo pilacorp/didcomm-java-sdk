@@ -4,7 +4,6 @@ import com.apicatalog.jsonld.JsonLd;
 import com.apicatalog.jsonld.JsonLdOptions;
 import com.apicatalog.jsonld.document.JsonDocument;
 import com.apicatalog.rdf.nquads.NQuadsReader;
-import com.apicatalog.rdf.nquads.NQuadsWriter;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -16,7 +15,6 @@ import jakarta.json.JsonStructure;
 import jakarta.json.JsonValue;
 
 import java.io.StringReader;
-import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -96,10 +94,10 @@ public final class JsonLdSdProcessor {
         return sortNQuads(toRdfNQuads(input));
     }
 
-    /** Go {@code SortNQuads}: a sorted copy. */
+    /** Go {@code SortNQuads}: a sorted copy, in Go's byte order (code points, not UTF-16 units). */
     public static List<String> sortNQuads(List<String> nquads) {
         List<String> out = new java.util.ArrayList<>(nquads);
-        java.util.Collections.sort(out);
+        out.sort(GoCanon::compare);
         return out;
     }
 
@@ -113,9 +111,9 @@ public final class JsonLdSdProcessor {
             JsonDocument document = toDocument(doc);
             JsonLdOptions opts = sdOptions();
             ContextBudget.limitInlineContexts(opts, doc);
-            StringWriter writer = new StringWriter();
-            JsonLd.toRdf(document).options(opts).provide(new NQuadsWriter(writer));
-            return splitNQuadsKeepNl(writer.toString());
+            // Not Titanium's NQuadsWriter: it escapes DEL and other controls, which the canonical lines
+            // these are matched against (GoCanon, as json-gold) write raw.
+            return GoCanon.serialize(JsonLdLimits.collect(c -> JsonLd.toRdf(document).options(opts).provide(c)));
         });
     }
 
@@ -198,7 +196,7 @@ public final class JsonLdSdProcessor {
      * unless a term's coercion already gave it a type (then Go's literal keeps that type too).
      */
     @SuppressWarnings("unchecked")
-    private static Object goDoubleLexicals(Object node) {
+    static Object goDoubleLexicals(Object node) {
         if (node instanceof List<?> list) {
             List<Object> out = new ArrayList<>(list.size());
             for (Object item : list) out.add(goDoubleLexicals(item));
@@ -222,6 +220,17 @@ public final class JsonLdSdProcessor {
             return out;
         }
         return node;
+    }
+
+    static boolean hasJsonLiteral(JsonValue node) {
+        if (node instanceof JsonObject o) {
+            if (o.containsKey("@value") && o.get("@type") instanceof jakarta.json.JsonString t
+                    && "@json".equals(t.getString())) {
+                return true;
+            }
+            return o.values().stream().anyMatch(JsonLdSdProcessor::hasJsonLiteral);
+        }
+        return node instanceof JsonArray a && a.stream().anyMatch(JsonLdSdProcessor::hasJsonLiteral);
     }
 
     private static final ObjectMapper JSON_LITERAL_MAPPER = new ObjectMapper();
@@ -283,23 +292,6 @@ public final class JsonLdSdProcessor {
         String m = digits.replaceAll("0+$", "");
         if (m.isEmpty()) m = "0";
         return (d < 0 ? "-" : "") + m.charAt(0) + "." + (m.length() > 1 ? m.substring(1) : "0") + "E" + exp;
-    }
-
-    static List<String> splitNQuadsKeepNl(String s) {
-        if (s == null || s.isEmpty()) {
-            return List.of();
-        }
-        String[] parts = s.split("(?<=\n)");
-        List<String> out = new ArrayList<>();
-        for (String part : parts) {
-            if (!part.trim().isEmpty()) {
-                if (!part.endsWith("\n")) {
-                    part = part + "\n";
-                }
-                out.add(part);
-            }
-        }
-        return out;
     }
 
     private static void checkExpandedTypes(List<Object> expanded) throws Exception {

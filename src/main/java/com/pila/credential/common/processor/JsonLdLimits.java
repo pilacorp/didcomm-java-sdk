@@ -52,6 +52,14 @@ final class JsonLdLimits {
      * time (Titanium, like json-gold, has only a wall-clock ticker), and runs them through {@link GoCanon} (json-gold's URDNA2015).
      */
     static GoCanon canon(RdfSource source) throws Exception {
+        Set<Quad> quads = collect(source);
+        if (blankNodeWork(quads) > MAX_BLANK_NODE_WORK) {
+            throw new JsonLdLimitException(Kind.BLANK_NODE_WORK, "normalize: too many interchangeable blank nodes");
+        }
+        return GoCanon.of(quads);
+    }
+
+    static Set<Quad> collect(RdfSource source) throws Exception {
         Set<Quad> quads = new LinkedHashSet<>();
         source.provideTo(new RdfQuadConsumer() {
             @Override
@@ -60,10 +68,7 @@ final class JsonLdLimits {
                 return this;
             }
         });
-        if (blankNodeWork(quads) > MAX_BLANK_NODE_WORK) {
-            throw new JsonLdLimitException(Kind.BLANK_NODE_WORK, "normalize: too many interchangeable blank nodes");
-        }
-        return GoCanon.of(quads);
+        return quads;
     }
 
     private record Relation(String how, String id) {

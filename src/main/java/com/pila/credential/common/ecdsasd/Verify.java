@@ -57,7 +57,7 @@ final class Verify {
 
         var canon = Processor.canonicalizeWithIdMap(revealDoc);
         List<String> relabeled = new ArrayList<>(LabelMap.relabelBlankNodes(canon.nquads(), dp.labelMap));
-        relabeled.sort(String::compareTo);
+        relabeled = Processor.sortNQuads(relabeled);
 
         Set<Integer> mandatorySet = new HashSet<>(dp.mandatoryIndexes);
         List<String> mandatory = new ArrayList<>();

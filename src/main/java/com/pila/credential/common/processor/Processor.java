@@ -14,6 +14,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.*;
 
 import jakarta.json.Json;
+import jakarta.json.JsonArray;
 import jakarta.json.JsonReader;
 import jakarta.json.JsonStructure;
 import java.io.StringReader;
@@ -71,8 +72,17 @@ public class Processor {
             options.setUriValidation(UriValidationPolicy.None);
             ContextBudget.limitInlineContexts(options, standardizedDoc);
 
+            // An @json literal must be written as json-gold writes it (see JsonLdSdProcessor.goJsonLiteral);
+            // Titanium re-serialises its numbers itself. Only such a document goes through the expanded form.
+            JsonArray expanded = JsonLd.expand(document).options(options).get();
+            if (JsonLdSdProcessor.hasJsonLiteral(expanded)) {
+                document = JsonLdSdProcessor.toDocument(JsonLdSdProcessor.goDoubleLexicals(
+                        new ObjectMapper().readValue(expanded.toString(), Object.class)));
+            }
+            JsonDocument rdfInput = document;
+
             // RDFC canonicalizer, fed through the blank-node work cap.
-            var canon = JsonLdLimits.canon(c -> JsonLd.toRdf(document).options(options).provide(c));
+            var canon = JsonLdLimits.canon(c -> JsonLd.toRdf(rdfInput).options(options).provide(c));
 
             return canon.nquads().getBytes(StandardCharsets.UTF_8);
         });
@@ -229,5 +239,10 @@ public class Processor {
 
     public static List<String> toRdfNQuads(Object doc) throws Exception {
         return JsonLdSdProcessor.toRdfNQuads(doc);
+    }
+
+    /** Go {@code SortNQuads}. */
+    public static List<String> sortNQuads(List<String> nquads) {
+        return JsonLdSdProcessor.sortNQuads(nquads);
     }
 }

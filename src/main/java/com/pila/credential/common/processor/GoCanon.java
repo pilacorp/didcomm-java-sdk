@@ -128,6 +128,13 @@ final class GoCanon {
         return c;
     }
 
+    /** json-gold's ToRDF text: the quads as given (blank labels kept), written as the canonical lines are. */
+    static List<String> serialize(Collection<Quad> input) {
+        GoCanon c = new GoCanon();
+        input.forEach(c::add);
+        return c.quads.stream().map(q -> toNQuad(q, q.s, q.p, q.o, q.g)).toList();
+    }
+
     // ------------------------------------------------------------------ input
 
     private void add(Quad in) {
