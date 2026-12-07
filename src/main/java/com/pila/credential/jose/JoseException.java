@@ -31,7 +31,9 @@ public class JoseException extends Exception {
         KB_INVALID,
         KB_AUDIENCE,
         KB_NONCE,
-        KB_SD_HASH
+        KB_SD_HASH,
+        /** A cnf this SDK cannot bind to (Go dc.ErrKeyBindingUnsupported). */
+        KEY_BINDING_UNSUPPORTED
     }
 
     private final EnumSet<Code> codes;
