@@ -324,10 +324,8 @@ public final class CredentialRegistry {
         requireContract("getTreeRoot");
         requireAddress(issuerAddress);
         byte[] out = ethCall(treeCalldata("getTreeRoot(address,uint256)", issuerAddress, treeIndex), "getTreeRoot");
-        if (out.length != 32) {
-            throw new VcContractException("getTreeRoot returned " + out.length + " bytes, want 32");
-        }
-        return Hex.encode0x(out);
+        requireWords(out, "getTreeRoot");
+        return Hex.encode0x(Arrays.copyOf(out, 32));
     }
 
     /** @deprecated the current contract has no treeExists. */
@@ -368,10 +366,15 @@ public final class CredentialRegistry {
         return Hex.decode(res);
     }
 
-    private static boolean decodeBool(byte[] out, String fn) {
-        if (out.length != 32) {
+    /** go-ethereum accepts any whole number of words and reads the first. */
+    private static void requireWords(byte[] out, String fn) {
+        if (out.length < 32 || out.length % 32 != 0) {
             throw new VcContractException(fn + " returned " + out.length + " bytes, want 32");
         }
+    }
+
+    private static boolean decodeBool(byte[] out, String fn) {
+        requireWords(out, fn);
         for (int i = 0; i < 31; i++) {
             if (out[i] != 0) {
                 throw new VcContractException(fn + ": improperly encoded boolean value");
@@ -417,9 +420,9 @@ public final class CredentialRegistry {
      * Inputs and output are 0x 32-byte hex.
      */
     public static String foldProof(String leaf, List<String> proof) {
-        String computed = leaf.toLowerCase(Locale.ROOT);
+        String computed = hexToBytes32(leaf);
         for (String sibling : proof) {
-            computed = hashPair(computed, sibling);
+            computed = hashPair(computed, hexToBytes32(sibling));
         }
         return computed;
     }

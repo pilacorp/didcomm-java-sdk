@@ -93,7 +93,9 @@ public final class Secp256k1 {
         }
         BigInteger r = new BigInteger(1, Arrays.copyOfRange(sig, 0, 32));
         BigInteger s = new BigInteger(1, Arrays.copyOfRange(sig, 32, 64));
-        ECPoint q = recover(v, r, s, digest32);
+        // libsecp256k1 refuses r or s outside [1, n-1] and a recovery id above 3
+        boolean inRange = v < 4 && r.signum() > 0 && r.compareTo(N) < 0 && s.signum() > 0 && s.compareTo(N) < 0;
+        ECPoint q = inRange ? recover(v, r, s, digest32) : null;
         if (q == null) {
             throw new Exception("recover signer: failed");
         }

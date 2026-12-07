@@ -1,6 +1,6 @@
 package com.pila.credential.didv2.subdid;
 
-/** Sub-DID verification could not reach a verdict (Go ErrNotAnchored, ErrDocumentRequired, ErrChainUnavailable, ErrChainMismatch). */
+/** The typed Sub-DID errors (Go subdid.Err*). */
 public final class SubDIDException extends Exception {
     public enum Kind {
         /** Comes from the proof alone; no chain is read. */
@@ -9,7 +9,11 @@ public final class SubDIDException extends Exception {
         CHAIN_UNAVAILABLE,
         /** The node reports another chain id; also CHAIN_UNAVAILABLE. */
         CHAIN_MISMATCH,
-        INVALID_REQUEST
+        INVALID_REQUEST,
+        /** Go ErrConsentInvalid. */
+        CONSENT_INVALID,
+        /** Go ErrPossessionInvalid. */
+        POSSESSION_INVALID
     }
 
     private final Kind kind;

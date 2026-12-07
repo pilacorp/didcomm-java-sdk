@@ -29,7 +29,12 @@ public final class SubDIDKeys {
     }
 
     public static KeyPair deriveSubDIDKey(String rootPrivateKeyHex, String subID) throws Exception {
-        byte[] root = Hex.decode(rootPrivateKeyHex);
+        byte[] root;
+        try {
+            root = Hex.decodeGo(rootPrivateKeyHex);
+        } catch (IllegalArgumentException e) {
+            throw new Exception("subdid: root private key must be 32 bytes of hex", e);
+        }
         if (root.length != 32) {
             throw new Exception("subdid: root private key must be 32 bytes of hex");
         }

@@ -44,7 +44,7 @@ public class VerifierTest {
             "{\"@context\":[\"https://www.w3.org/ns/did/v1\",\"https://w3id.org/security/v1\"],\"id\":\"did:nda:0x86b2efd244acb31eb238a65ca05476ab42558071\",\"controller\":\"did:nda:0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a\",\"verificationMethod\":[{\"id\":\"did:nda:0x86b2efd244acb31eb238a65ca05476ab42558071#key-1\",\"type\":\"EcdsaSecp256k1VerificationKey2019\",\"controller\":\"did:nda:0x86b2efd244acb31eb238a65ca05476ab42558071\",\"publicKeyHex\":\"0x03354b9ae48c3cecaf6636ba88e321847edbf450a2777a012240d6d51705de73d7\"}],\"authentication\":[\"did:nda:0x86b2efd244acb31eb238a65ca05476ab42558071#key-1\"],\"assertionMethod\":[\"did:nda:0x86b2efd244acb31eb238a65ca05476ab42558071#key-1\"],\"didDocumentMetadata\":{\"rootConsent\":\"0x45b815352a92764deec8dd6bd5f8842332f3e5548f75f803602ec99086537fb63bfa08f1ed32a03d3d33e7f455d4d78cb00877f4c8689c28f41b69dca8a5fa511c\",\"subId\":\"0b8e6f3c-5a1d-4c27-9f40-3e2a7d91c6b5\",\"type\":\"people\"}}";
 
     /** A node holding receipts at a DIDRegistry (Go fakeChain). */
-    static final class FakeChain implements ChainClient {
+    static class FakeChain implements ChainClient {
         boolean down;
         long chainId = 704;
         Map<String, Contract.Receipt> receipts = new HashMap<>();
@@ -267,6 +267,52 @@ public class VerifierTest {
         r.subDID = ROW1;
         r.chain = "other";
         assertThrows(SubDIDException.class, () -> v.verifySubDID(r));
+    }
+
+    @Test // D2-151, D2-156, D2-162, D2-163, D2-107
+    void malformedProofsAndUnreadableChains() throws Exception {
+        List<Consumer<Verifier.VerifyRequest>> malformed = List.of(
+                r -> r.proof.rootDid = "did:nda:0x12",
+                r -> r.proof.rootDid = "did:nda:testnet:" + ROOT_R1.substring(8),
+                r -> r.proof.rootDid = ROW1,
+                r -> r.proof.treeIndex = "0x12",
+                r -> r.proof.treeIndex = "",
+                r -> r.proof.chains.get(0).txHash = ANCHOR_TX.toUpperCase(),
+                r -> r.proof.chains.get(0).root = "0x12",
+                r -> r.proof.chains.get(0).path = List.of("0x12"),
+                r -> r.proof.chains.get(0).status = "pending");
+        for (Consumer<Verifier.VerifyRequest> edit : malformed) {
+            expectReason(Verifier.Reason.RESPONSE_MISMATCH, null, edit);
+        }
+        // another tree index, and a log that cannot be decoded
+        expectReason(Verifier.Reason.NO_ANCHOR,
+                provingChain(writerLog(REGISTRY, new String[] { "0x01", ROOT })), null);
+        Contract.ReceiptLog oneTopic = writerLog(REGISTRY, treeAnchor(ROOT));
+        oneTopic.topics = oneTopic.topics.subList(0, 1);
+        assertThrows(Exception.class, () -> Contract.decodeWriterAnchors(List.of(oneTopic), REGISTRY));
+        assertThrows(Exception.class, () -> Contract.decodeWriterAnchors(null, REGISTRY));
+        assertThrows(Exception.class, () -> Contract.decodeWriterAnchors(List.of(), "0x" + "00".repeat(20)));
+        expectReason(Verifier.Reason.NO_ANCHOR, provingChain(oneTopic), null);
+
+        FakeChain noReceipt = provingChain();
+        noReceipt.receipts.clear();
+        FakeChain roleFails = new FakeChain() {
+            @Override
+            public byte[] callContract(String to, byte[] data) throws Exception {
+                throw new Exception("execution reverted");
+            }
+        };
+        roleFails.receipts = provingChain().receipts;
+        for (FakeChain chain : List.of(noReceipt, roleFails)) {
+            SubDIDException e = assertThrows(SubDIDException.class,
+                    () -> verifier(Map.of("did", chain)).verifySubDID(activeRequest("did", "did")));
+            assertEquals(SubDIDException.Kind.CHAIN_UNAVAILABLE, e.kind());
+        }
+        Verifier.VerifyRequest empty = activeRequest("did");
+        empty.proof.treeIndex = "";
+        SubDIDException e = assertThrows(SubDIDException.class,
+                () -> verifier(Map.of("did", provingChain())).verifySubDID(empty));
+        assertEquals(SubDIDException.Kind.NOT_ANCHORED, e.kind());
     }
 
     @Test

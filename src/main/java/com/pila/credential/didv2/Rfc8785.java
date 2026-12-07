@@ -289,6 +289,7 @@ public final class Rfc8785 {
     }
 
     /** ES6 Number-to-string, as Go's {@code NumberToJSON}: shortest digits, 'f' form in [1e-6, 1e21). */
+    /** Go NumberToJSON: the ES6 number format. */
     public static String numberToJson(double v) throws Exception {
         if (Double.isNaN(v) || Double.isInfinite(v)) {
             throw new Exception("Invalid JSON number: " + Long.toHexString(Double.doubleToRawLongBits(v)));

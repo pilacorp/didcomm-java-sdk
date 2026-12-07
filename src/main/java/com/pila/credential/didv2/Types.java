@@ -20,6 +20,6 @@ public final class Types {
     }
 
     public static String toDID(String method, String address) {
-        return (method + ":" + address).toLowerCase();
+        return (method + ":" + address).toLowerCase(java.util.Locale.ROOT);
     }
 }

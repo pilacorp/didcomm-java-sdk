@@ -23,8 +23,11 @@ public final class Issuer {
     }
 
     public static final class IssuerSignature {
+        @com.fasterxml.jackson.annotation.JsonProperty("V")
         public BigInteger v;
+        @com.fasterxml.jackson.annotation.JsonProperty("R")
         public BigInteger r;
+        @com.fasterxml.jackson.annotation.JsonProperty("S")
         public BigInteger s;
     }
 
@@ -81,8 +84,12 @@ public final class Issuer {
             throw new Exception("issuer signer is required");
         }
         byte[] payload = buildIssueDIDPayload(input);
-        byte[] hash = Keccak256.hash(payload);
-        return signatureFromBytes(issuerSigner.sign(hash));
+        return signPayload(Keccak256.hash(payload), issuerSigner);
+    }
+
+    /** Go SignPayload: signs a 32-byte digest and splits it into R, S, V (27/28). */
+    public static IssuerSignature signPayload(byte[] digest32, Signer issuerSigner) throws Exception {
+        return signatureFromBytes(issuerSigner.sign(digest32));
     }
 
     public static String generateCapID() {
