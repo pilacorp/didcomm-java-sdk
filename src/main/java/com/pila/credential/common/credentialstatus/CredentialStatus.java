@@ -54,8 +54,26 @@ public final class CredentialStatus {
             throws Exception {
         Fetcher f = fetcher != null ? fetcher : CredentialStatus::httpFetch;
         byte[] body = f.fetch(statusListCredentialURL);
-        JsonNode subject = MAPPER.readTree(body).path("data").path("credentialSubject");
-        return isRevoked(position, subject.path("statusPurpose").asText(""), subject.path("encodedList").asText(""));
+        // Go decodes into typed structs: a missing member is empty, a member of the wrong type is an error (never
+        // "not revoked").
+        JsonNode response = object(MAPPER.readTree(body), "response");
+        JsonNode subject = object(object(response.path("data"), "data").path("credentialSubject"), "credentialSubject");
+        return isRevoked(position, string(subject, "statusPurpose"), string(subject, "encodedList"));
+    }
+
+    private static JsonNode object(JsonNode n, String name) throws Exception {
+        if (n.isObject() || n.isNull() || (n.isMissingNode() && !"response".equals(name))) {
+            return n;
+        }
+        throw new Exception("failed to decode status list credential: " + name + " is not an object");
+    }
+
+    private static String string(JsonNode parent, String name) throws Exception {
+        JsonNode n = parent.path(name);
+        if (n.isTextual() || n.isNull() || n.isMissingNode()) {
+            return n.asText("");
+        }
+        throw new Exception("failed to decode status list credential: " + name + " is not a string");
     }
 
     /** Only {@code revocation} lists decide revocation; other purposes (e.g. suspension) report false, like Go. */

@@ -112,11 +112,11 @@ public final class SDJWTReconstruct {
                     obj.put(entry.getKey(), processNode(entry.getValue(), disclosureMap, used));
                 }
             }
-            if (rawSd != null) {
-                if (!(rawSd instanceof List<?> sdList) || !sdList.stream().allMatch(x -> x instanceof String)) {
+            if (obj.containsKey("_sd")) {
+                if (!(rawSd instanceof List<?> sdList)) {
                     throw new Exception("_sd must be an array of digests");
                 }
-                List<String> hashes = sdList.stream().map(x -> (String) x).toList();
+                List<String> hashes = sdList.stream().filter(x -> x instanceof String).map(x -> (String) x).toList();
                 applySDHashes(hashes, obj, disclosureMap, new HashSet<>(), used);
                 obj.remove("_sd");
             }

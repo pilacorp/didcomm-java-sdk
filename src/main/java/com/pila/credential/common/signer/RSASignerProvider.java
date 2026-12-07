@@ -27,8 +27,7 @@ public final class RSASignerProvider implements SignerProvider, AlgorithmProvide
             // Go refuses to sign with less, and both SDKs refuse to verify it
             throw new IllegalArgumentException("rsa key is shorter than 1024 bits");
         }
-        this.alg = jwsAlg(alg);
-        hashName(this.alg);
+        this.alg = jwsAlg(alg); // an unknown alg is refused when signing, like Go
         this.signFn = digest -> signDigest(this.alg, priv, digest);
     }
 

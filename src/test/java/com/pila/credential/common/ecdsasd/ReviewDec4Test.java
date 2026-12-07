@@ -22,10 +22,8 @@ class ReviewDec4Test {
     void sixtyFiveByteBaseSignatureIsAccepted() throws Exception {
         String priv = "4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318";
         byte[] digest = MessageDigest.getInstance("SHA-256").digest("base".getBytes());
-        byte[] sig64 = new DefaultSignerProvider(priv).sign(digest);
-        assertEquals(64, sig64.length);
-        byte[] sig65 = java.util.Arrays.copyOf(sig64, 65); // go-ethereum's R||S||V
-        sig65[64] = 1;
+        byte[] sig65 = new DefaultSignerProvider(priv).sign(digest);
+        assertEquals(65, sig65.length); // go-ethereum's R||S||V
         var d = new java.math.BigInteger(priv, 16);
         var g = org.bouncycastle.asn1.sec.SECNamedCurves.getByName("secp256k1").getG().multiply(d);
         var pub = VerificationMethodMaterial.secp256k1PubFromHex(org.bouncycastle.util.encoders.Hex.toHexString(g.getEncoded(true)));

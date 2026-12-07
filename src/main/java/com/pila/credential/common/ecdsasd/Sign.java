@@ -43,7 +43,7 @@ final class Sign {
         System.arraycopy(mandatoryHash, 0, toSign, proofHash.length + ephPub.length, mandatoryHash.length);
         byte[] digest = MessageDigest.getInstance("SHA-256").digest(toSign);
         byte[] baseSig = issuerSigner.sign(digest);
-        if (issuerPub != null && !Crypto.verifyEcdsaRaw(issuerPub, digest, baseSig)) {
+        if (issuerPub != null && !Crypto.verifyEcdsaSd(issuerPub, digest, baseSig)) {
             throw new Exception(
                     "ecdsasd: the base signature does not verify against the verification method; the signer does not hold that key");
         }

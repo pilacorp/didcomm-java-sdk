@@ -55,16 +55,22 @@ public final class Pointer {
         for (int i = 1; i < parts.length; i++) {
             String part = parts[i];
             if (!part.contains("~")) {
-                try {
-                    parsed.add(Integer.parseInt(part));
-                } catch (NumberFormatException ignored) {
-                    parsed.add(part);
-                }
+                parsed.add(part.matches("[+-]?[0-9]+") ? asIndex(part) : part);
                 continue;
             }
             parsed.add(part.replace("~1", "/").replace("~0", "~"));
         }
         return parsed;
+    }
+
+    /** Go strconv.Atoi: ASCII digits up to int64 are an index (never a key); beyond that it stays a string. */
+    private static Object asIndex(String part) {
+        try {
+            long v = Long.parseLong(part);
+            return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, v));
+        } catch (NumberFormatException overflow) {
+            return part;
+        }
     }
 
     @SuppressWarnings("unchecked")

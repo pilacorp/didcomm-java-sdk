@@ -91,6 +91,18 @@ public final class JsonLdSdProcessor {
     }
 
     @SuppressWarnings("unchecked")
+    /** Go {@code ToNQuads}: sorted, not relabelled, so canonical only without blank nodes. */
+    public static List<String> toNQuads(Object input) throws Exception {
+        return sortNQuads(toRdfNQuads(input));
+    }
+
+    /** Go {@code SortNQuads}: a sorted copy. */
+    public static List<String> sortNQuads(List<String> nquads) {
+        List<String> out = new java.util.ArrayList<>(nquads);
+        java.util.Collections.sort(out);
+        return out;
+    }
+
     public static List<String> toRdfNQuads(Object input) throws Exception {
         // ecdsa-sd base sign/verify/disclose come through here: numbers must read as Go's do (see
         // goDoubleLexicals). A compacted selection is expanded first, an already expanded list is used as is.

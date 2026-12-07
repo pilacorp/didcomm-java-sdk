@@ -8,6 +8,8 @@ import com.pila.credential.common.dto.Proof;
 import com.pila.credential.common.ecdsasd.EcdsaSd;
 import com.pila.credential.common.processor.Processor;
 import com.pila.credential.common.signer.DefaultSignerProvider;
+import com.pila.credential.common.signer.AlgorithmProvider;
+import com.pila.credential.common.signer.RSASignerProvider;
 import com.pila.credential.common.signer.SignerProvider;
 import com.pila.credential.common.util.Multibase;
 import com.pila.credential.common.util.VCUtil;
@@ -27,7 +29,6 @@ import java.security.MessageDigest;
 import java.security.PublicKey;
 import org.bouncycastle.asn1.x9.X9ECParameters;
 import org.bouncycastle.crypto.ec.CustomNamedCurves;
-import org.bouncycastle.jce.interfaces.ECPublicKey;
 import java.time.Instant;
 import java.util.*;
 
@@ -266,6 +267,47 @@ public class JSONMap extends HashMap<String, Object> {
     }
 
 
+    /** Go {@code SigningSuiteForKey}: the proof type the key decides; the caller never names it. */
+    public static String signingSuiteForKey(VerificationMethodKeyKind kind) throws Exception {
+        return switch (kind) {
+            case P256 -> DATA_INTEGRITY_PROOF;
+            case SECP256K1 -> ECDSA_SECP256K1_SIGNATURE_2019;
+            default -> throw new Exception("unsupported key kind " + kind.label() + " for JSON-LD signing");
+        };
+    }
+
+    /**
+     * Adds a JsonWebSignature2020 proof: a detached JWS (b64:false) over the legacy document digest, so
+     * {@code created}, {@code proofPurpose} and the verification method are not signed. The alg is the signer's
+     * ({@link AlgorithmProvider}), RS256 by default. The public VC/VP APIs only verify this suite.
+     */
+    public void addJWSProof(SignerProvider signerProvider, String verificationMethod, String proofPurpose)
+            throws Exception {
+        if (signerProvider == null) {
+            throw new IllegalArgumentException("signerProvider cannot be null");
+        }
+        requireVmAndPurpose(verificationMethod, proofPurpose);
+        String alg = AlgorithmProvider.algorithmOf(signerProvider);
+
+        Proof proof = new Proof();
+        proof.setType(JSON_WEB_SIGNATURE_2020);
+        proof.setCreated(com.pila.credential.common.util.Rfc3339.now());
+        proof.setVerificationMethod(verificationMethod);
+        proof.setProofPurpose(proofPurpose);
+
+        String encHeader = JwsDetached.encodeHeader(alg);
+        byte[] signingInput = JwsDetached.signingInput(encHeader, canonicalize());
+        String hash = "ES256".equals(alg) ? "SHA-256" : RSASignerProvider.hashName(alg);
+        byte[] signature = signerProvider.sign(MessageDigest.getInstance(hash).digest(signingInput));
+        int n = signature.length;
+        if ("ES256".equals(alg) ? n != 64 : n == 64 || n == 65) {
+            throw new Exception(JSON_WEB_SIGNATURE_2020 + " " + alg + ": the signer returned " + n
+                    + " bytes; it does not match the verification method");
+        }
+        proof.setJws(encHeader + ".." + Base64.getUrlEncoder().withoutPadding().encodeToString(signature));
+        appendProof(proof);
+    }
+
     /**
      * SHA-256 digest of the canonical document body (without proof). External signing entry point.
      */
@@ -433,27 +475,14 @@ public class JSONMap extends HashMap<String, Object> {
     }
 
     public boolean verifyProof(CredentialResolver resolver, String proofVerificationMethod) throws Exception {
-        Object proofObj = this.get("proof");
-        if (proofObj == null) {
-            throw new Exception("JSONMap has no proof");
+        if (resolver == null) {
+            throw new Exception("document resolver is required");
         }
-
-        List<Object> proofs;
-        if (proofObj instanceof List) {
-            @SuppressWarnings("unchecked")
-            List<Object> proofList = (List<Object>) proofObj;
-            proofs = proofList;
-        } else {
-            proofs = new ArrayList<>();
-            proofs.add(proofObj);
-        }
-
+        List<Proof> proofs = proofs(); // every entry must be a proof object before any is checked
         if (proofs.isEmpty()) {
             throw new Exception("JSONMap has no proof");
         }
-
-                for (Object raw : proofs) {
-            Proof proof = parseRawToProof(raw);
+        for (Proof proof : proofs) {
             if (proofVerificationMethod != null && !proofVerificationMethod.isEmpty()) {
                 if (!proofVerificationMethod.equals(proof.getVerificationMethod())) {
                     continue;
@@ -503,14 +532,15 @@ public class JSONMap extends HashMap<String, Object> {
      * key from that method in the signer's DID document, and {@code proof.jwt} is checked against it.
      */
     private boolean verifyJwtProof2020(CredentialResolver resolver, Proof proof) throws Exception {
+        if (!(this.get("proof") instanceof Map<?, ?>)) {
+            throw new Exception(JWT_PROOF_2020 + " must be the document's only proof object");
+        }
         String vmUrl = jwtVerificationMethodUrl(proof);
         String didPart = didFromVerificationMethod(vmUrl);
         DIDDocument doc = resolver.resolveDocument(didPart);
         VerificationMethodEntry vm = VerificationMethodMaterial.findVerificationMethod(doc, vmUrl);
         PublicKey publicKey = resolver.ecPublicKeyFromEntry(vm);
-        Map<String, Object> req = new HashMap<>();
-        req.put("proof", proof.getRaw() != null ? proof.getRaw() : Map.of());
-        if (!Crypto.verifyJwtProof(req, publicKey)) {
+        if (!Crypto.verifyJwtProof(this, publicKey)) {
             return false;
         }
         StrictPurposeCheck.enforce(doc, vm, "assertionMethod", proof.getCreated());
@@ -608,6 +638,7 @@ public class JSONMap extends HashMap<String, Object> {
         if (signerProvider == null) {
             throw new IllegalArgumentException("signerProvider cannot be null");
         }
+        requireVmAndPurpose(verificationMethod, proofPurpose);
         if (this.get("proof") != null) {
             throw new Exception(
                     "jsonmap: the document already carries a proof; remove the existing proof before adding ecdsa-sd-2023 base proof");
@@ -741,36 +772,8 @@ public class JSONMap extends HashMap<String, Object> {
 
     private void appendProof(Proof proof) throws Exception {
         List<Object> merged = new ArrayList<>(rawProofList());
-        merged.add(proofToMap(proof));
+        merged.add(proof.toMap());
         this.put("proof", merged.size() == 1 ? merged.get(0) : merged);
-    }
-
-    /** The proof as it is written to the document: every parsed property when known, else the typed fields. */
-    private static Map<String, Object> proofToMap(Proof proof) {
-        if (proof.getRaw() != null) {
-            return new LinkedHashMap<>(proof.getRaw());
-        }
-        Map<String, Object> m = new LinkedHashMap<>();
-        putIfNotEmpty(m, "type", proof.getType());
-        putIfNotEmpty(m, "created", proof.getCreated());
-        putIfNotEmpty(m, "verificationMethod", proof.getVerificationMethod());
-        putIfNotEmpty(m, "proofPurpose", proof.getProofPurpose());
-        putIfNotEmpty(m, "proofValue", proof.getProofValue());
-        putIfNotEmpty(m, "jws", proof.getJws());
-        putIfNotEmpty(m, "cryptosuite", proof.getCryptosuite());
-        putIfNotEmpty(m, "id", proof.getId());
-        putIfNotEmpty(m, "expires", proof.getExpires());
-        putIfNotEmpty(m, "challenge", proof.getChallenge());
-        putIfNotEmpty(m, "nonce", proof.getNonce());
-        putIfSet(m, "domain", proof.getDomain());
-        putIfSet(m, "previousProof", proof.getPreviousProof());
-        return m;
-    }
-
-    private static void putIfNotEmpty(Map<String, Object> m, String k, String v) {
-        if (v != null && !v.isEmpty()) {
-            m.put(k, v);
-        }
     }
 
     @SuppressWarnings("unchecked")
@@ -808,8 +811,8 @@ public class JSONMap extends HashMap<String, Object> {
         return proofHashData(docHash, proof);
     }
 
-    private byte[] proofHashData(byte[] docHash, Proof proof) throws Exception {
-        if (docHash.length != 32) {
+    public byte[] proofHashData(byte[] docHash, Proof proof) throws Exception {
+        if (docHash == null || docHash.length != 32) {
             throw new IllegalArgumentException("document digest must be 32 bytes");
         }
         Map<String, Object> cfg = ecdsaProofConfig(proof);
@@ -1005,7 +1008,7 @@ public class JSONMap extends HashMap<String, Object> {
             return;
         }
         BigInteger want = CustomNamedCurves.getByName("secp256k1").getN();
-        if (!(vmPublicKey instanceof ECPublicKey ec) || !want.equals(ec.getParameters().getN())) {
+        if (!(vmPublicKey instanceof java.security.interfaces.ECPublicKey ec) || !want.equals(ec.getParams().getOrder())) {
             throw new Exception(ECDSA_SECP256K1_SIGNATURE_2019 + " requires a secp256k1 verification method key");
         }
     }
@@ -1039,35 +1042,5 @@ public class JSONMap extends HashMap<String, Object> {
 
     private static byte[] sha256(byte[] data) throws Exception {
         return MessageDigest.getInstance("SHA-256").digest(data);
-    }
-
-    private static String publicKeyToHex(PublicKey publicKey) throws Exception {
-        if (publicKey instanceof org.bouncycastle.jce.interfaces.ECPublicKey ec) {
-            byte[] encoded = ec.getQ().getEncoded(false);
-            return bytesToHex(encoded);
-        }
-        throw new Exception("unsupported public key type");
-    }
-
-    // Helper methods
-    private static String bytesToHex(byte[] bytes) {
-        StringBuilder sb = new StringBuilder(bytes.length * 2);
-        for (byte b : bytes) {
-            sb.append(String.format("%02x", b));
-        }
-        return sb.toString();
-    }
-
-    private static byte[] hexToBytes(String hex) throws Exception {
-        if (hex == null || hex.length() % 2 != 0) {
-            throw new IllegalArgumentException("Invalid hex string");
-        }
-
-        byte[] bytes = new byte[hex.length() / 2];
-        for (int i = 0; i < hex.length(); i += 2) {
-            bytes[i / 2] = (byte) ((Character.digit(hex.charAt(i), 16) << 4)
-                    + Character.digit(hex.charAt(i + 1), 16));
-        }
-        return bytes;
     }
 }
