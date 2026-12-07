@@ -1,7 +1,6 @@
 package com.pila.credential.vp;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.pila.credential.common.util.GoJson;
 import com.pila.credential.common.dto.Proof;
 import com.pila.credential.common.error.AudienceUnboundException;
 import com.pila.credential.common.error.CredentialException;
@@ -22,7 +21,6 @@ import java.util.Map;
  * proof set, never replaced.
  */
 public class JSONPresentation implements Presentation {
-    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private PresentationData presentationData;
 
@@ -59,8 +57,7 @@ public class JSONPresentation implements Presentation {
         }
         Map<String, Object> map;
         try {
-            map = MAPPER.readValue(rawJSON, new TypeReference<Map<String, Object>>() {
-            });
+            map = GoJson.parseObject(rawJSON);
         } catch (Exception e) {
             throw new Exception("invalid JSON format", e);
         }
@@ -114,7 +111,9 @@ public class JSONPresentation implements Presentation {
         String vmURL = signing.url();
         VerificationMethodKeyKind kind = VerificationMethodKeyKind.fromEntry(vm);
         if (kind != VerificationMethodKeyKind.SECP256K1 && kind != VerificationMethodKeyKind.P256) {
-            throw new Exception("verification method " + vmURL + " has an unrecognized key type");
+            throw new Exception(kind == VerificationMethodKeyKind.UNKNOWN
+                    ? "verification method " + vmURL + " has an unrecognized key type"
+                    : "unsupported key kind " + kind.label() + " for a JSON-LD proof");
         }
         PublicKey vmPub = resolver.ecPublicKeyFromEntry(vm);
 
@@ -180,7 +179,7 @@ public class JSONPresentation implements Presentation {
 
     @Override
     public byte[] getContents() throws Exception {
-        return presentationData.toJSON();
+        return GoJson.marshal(presentationData);
     }
 
     @Override
@@ -220,6 +219,9 @@ public class JSONPresentation implements Presentation {
             if (!ok) {
                 throw new CredentialException(CredentialException.Code.INVALID_PROOF, "invalid proof");
             }
+            // Signer DID must be the holder, proving authentication (Go checks neither; do not copy).
+            presentationData.requireProofBy(Vcdm.didFromField(presentationData.get("holder")), "holder",
+                    "authentication", o.getProofVerificationMethod());
             // Only meaningful against the proofs verifyProof just validated: a challenge/domain that is not bound
             // to a verified signature proves nothing about who the presentation was made for.
             checkChallengeAndDomain(o);

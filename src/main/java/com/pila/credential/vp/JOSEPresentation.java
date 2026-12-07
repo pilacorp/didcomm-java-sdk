@@ -1,8 +1,7 @@
 package com.pila.credential.vp;
 
+import com.pila.credential.common.util.GoJson;
 import com.pila.credential.common.util.Base64Url;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pila.credential.common.dto.Proof;
 import com.pila.credential.common.error.CredentialException;
 import com.pila.credential.common.jwt.JWTVerifier;
@@ -32,7 +31,6 @@ import java.util.Map;
  */
 public final class JOSEPresentation implements Presentation {
     public static final String TYPE_VP_JWT = "vp+jwt";
-    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private String signingInput;
     private PresentationData payloadData;
@@ -110,8 +108,8 @@ public final class JOSEPresentation implements Presentation {
         header.put("kid", key.id());
 
         JOSEPresentation pres = new JOSEPresentation();
-        pres.signingInput = base64Url(MAPPER.writeValueAsBytes(header)) + "."
-                + base64Url(MAPPER.writeValueAsBytes(payload));
+        pres.signingInput = base64Url(GoJson.marshal(header)) + "."
+                + base64Url(GoJson.marshal(payload));
         pres.payloadData = payload;
         pres.signingKey = key;
         pres.executeOptions(o);
@@ -189,6 +187,10 @@ public final class JOSEPresentation implements Presentation {
     }
 
     /** Signs with a raw secp256k1 key (hex). Prefer a provider. */
+    public void addProof(String privKeyHex) throws Exception {
+        addProof(privKeyHex, null);
+    }
+
     public void addProof(String privKeyHex, PresentationOptions opts) throws Exception {
         addProofByProvider(new DefaultSignerProvider(privKeyHex), opts);
     }
@@ -216,7 +218,7 @@ public final class JOSEPresentation implements Presentation {
                 payload.put("aud", o.getDomain());
             }
             input = signingInput.substring(0, signingInput.indexOf('.')) + "."
-                    + base64Url(MAPPER.writeValueAsBytes(payload));
+                    + base64Url(GoJson.marshal(payload));
         }
         byte[] digest = MessageDigest.getInstance("SHA-256").digest(input.getBytes(StandardCharsets.UTF_8));
         String sig = signingKey.accept(input, signerProvider.sign(digest));
@@ -282,7 +284,7 @@ public final class JOSEPresentation implements Presentation {
 
     @Override
     public byte[] getContents() throws Exception {
-        return payloadData.toJSON();
+        return GoJson.marshal(payloadData);
     }
 
     @Override
@@ -352,8 +354,11 @@ public final class JOSEPresentation implements Presentation {
 
     private static Map<String, Object> decode(String b64, String what) throws Exception {
         try {
-            return MAPPER.readValue(Base64Url.decode(b64), new TypeReference<LinkedHashMap<String, Object>>() {
-            });
+            Map<String, Object> m = GoJson.parseObject(Base64Url.decode(b64));
+            if (m == null) {
+                throw new Exception("not a JSON object");
+            }
+            return m;
         } catch (Exception e) {
             throw new Exception("failed to decode " + what + ": " + e.getMessage(), e);
         }

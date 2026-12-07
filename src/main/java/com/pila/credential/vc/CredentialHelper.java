@@ -29,8 +29,11 @@ public class CredentialHelper {
         CredentialData vcJSON = new CredentialData();
 
         if (vcc.getContext() != null && !vcc.getContext().isEmpty()) {
-            List<Object> validatedContext = VCUtil.serializeContexts(vcc.getContext());
-            vcJSON.put("@context", validatedContext);
+            try {
+                vcJSON.put("@context", VCUtil.serializeContexts(vcc.getContext()));
+            } catch (Exception e) {
+                throw new IllegalArgumentException("invalid @context: " + e.getMessage(), e);
+            }
         }
 
         if (vcc.getId() != null && !vcc.getId().isEmpty()) {
@@ -164,8 +167,8 @@ public class CredentialHelper {
      */
     public static CredentialData serializeSchema(Schema schema) {
         CredentialData result = new CredentialData();
-        result.put("id", schema.getId());
-        result.put("type", schema.getType());
+        result.put("id", schema.getId() == null ? "" : schema.getId());
+        result.put("type", schema.getType() == null ? "" : schema.getType());
         return result;
     }
 
@@ -258,9 +261,9 @@ public class CredentialHelper {
      * Parses issuer from CredentialData.
      */
     public static void parseIssuer(CredentialData c, CredentialContents contents) {
-        Object issuerObj = c.get("issuer");
-        if (issuerObj instanceof String) {
-            contents.setIssuer((String) issuerObj);
+        String issuer = com.pila.credential.common.util.Vcdm.didFromField(c.get("issuer"));
+        if (issuer != null) {
+            contents.setIssuer(issuer);
         }
     }
 
@@ -445,14 +448,15 @@ public class CredentialHelper {
      * Parses a string field from a JSON object.
      */
     public static String parseStringField(CredentialData obj, String fieldName) throws Exception {
-        Object value = obj.get(fieldName);
-        if (value != null) {
-            if (value instanceof String) {
-                return (String) value;
-            }
-            throw new Exception("field \"" + fieldName + "\" must be a string, got " + value.getClass().getName());
+        if (!obj.containsKey(fieldName)) {
+            return null;
         }
-        return null;
+        Object value = obj.get(fieldName);
+        if (value instanceof String s) {
+            return s;
+        }
+        throw new Exception("field \"" + fieldName + "\" must be a string, got "
+                + (value == null ? "null" : value.getClass().getName()));
     }
 
     /**

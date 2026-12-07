@@ -16,9 +16,9 @@ public final class PresentationConfig {
         }
     }
 
-    /** vp base URL; falls back to the VC default until {@link #init} is called. */
+    /** vp base URL; the built-in default until {@link #init} is called ({@code vc.init} does not change it). */
     public static String getBaseURL() {
-        return baseURL != null ? baseURL : CredentialConfig.getBaseURL();
+        return baseURL != null ? baseURL : CredentialConfig.DEFAULT_BASE_URL;
     }
 
     /** The injected global resolver if any, else HTTP against {@link #getBaseURL()}. */

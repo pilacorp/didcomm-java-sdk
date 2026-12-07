@@ -1,12 +1,12 @@
 package com.pila.credential.vc;
 
+import com.pila.credential.common.util.GoJson;
 import com.pila.credential.common.util.Base64Url;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pila.credential.common.dto.Proof;
 import com.pila.credential.common.error.CredentialException;
 import com.pila.credential.common.error.SDJWTRequiresJOSEException;
-import com.pila.credential.common.jsonmap.JSONMap;
 import com.pila.credential.common.jwt.JWTVerifier;
 import com.pila.credential.common.jwt.SigningKey;
 import com.pila.credential.common.sdjwt.DecodedDisclosure;
@@ -123,9 +123,7 @@ public class JWTCredential implements SignableCredential {
         String[] parts = jwt.split("\\.");
         Map<String, Object> payloadMap;
         try {
-            payloadMap = MAPPER.readValue(Base64Url.decode(parts[1]),
-                    new TypeReference<LinkedHashMap<String, Object>>() {
-                    });
+            payloadMap = GoJson.parseObject(Base64Url.decode(parts[1]));
         } catch (Exception e) {
             throw new Exception("failed to decode payload: " + e.getMessage(), e);
         }
@@ -220,7 +218,7 @@ public class JWTCredential implements SignableCredential {
 
     @Override
     public byte[] getContents() throws Exception {
-        return ((JSONMap) payloadData).toJSON();
+        return GoJson.marshal(payloadData);
     }
 
     @Override
@@ -277,6 +275,6 @@ public class JWTCredential implements SignableCredential {
     }
 
     private static String encode(Object value) throws Exception {
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(MAPPER.writeValueAsBytes(value));
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(GoJson.marshal(value));
     }
 }

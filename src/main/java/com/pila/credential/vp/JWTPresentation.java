@@ -1,8 +1,7 @@
 package com.pila.credential.vp;
 
+import com.pila.credential.common.util.GoJson;
 import com.pila.credential.common.util.Base64Url;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pila.credential.common.dto.Proof;
 import com.pila.credential.common.error.CredentialException;
 import com.pila.credential.common.jwt.JWTVerifier;
@@ -21,8 +20,6 @@ import java.util.Map;
  * JWT verifiable presentation (VC 1.1 style {@code vp} claim), aligned with Go {@code JWTPresentation}.
  */
 public final class JWTPresentation implements Presentation {
-
-    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private String signingInput;
     private PresentationData payloadData;
@@ -73,8 +70,8 @@ public final class JWTPresentation implements Presentation {
         header.put("kid", key.id());
 
         JWTPresentation pres = new JWTPresentation();
-        pres.signingInput = base64Url(MAPPER.writeValueAsBytes(header)) + "."
-                + base64Url(MAPPER.writeValueAsBytes(payload));
+        pres.signingInput = base64Url(GoJson.marshal(header)) + "."
+                + base64Url(GoJson.marshal(payload));
         pres.payloadData = m;
         pres.jwtClaims = payload;
         pres.signingKey = key;
@@ -96,7 +93,8 @@ public final class JWTPresentation implements Presentation {
     }
 
     public static JWTPresentation parse(String rawJwt, PresentationOptions opts) throws Exception {
-        String trimmed = rawJwt == null ? "" : rawJwt.trim();
+        // Go strips quotes only here; surrounding whitespace is the auto-detecting parser's job.
+        String trimmed = rawJwt == null ? "" : rawJwt;
         if (trimmed.length() >= 2 && trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
             trimmed = trimmed.substring(1, trimmed.length() - 1);
         }
@@ -106,13 +104,11 @@ public final class JWTPresentation implements Presentation {
         String[] parts = trimmed.split("\\.");
         Map<String, Object> payload;
         try {
-            payload = MAPPER.readValue(Base64Url.decode(parts[1]),
-                    new TypeReference<LinkedHashMap<String, Object>>() {
-                    });
+            payload = GoJson.parseObject(Base64Url.decode(parts[1]));
         } catch (Exception e) {
             throw new Exception("failed to decode payload: " + e.getMessage(), e);
         }
-        Object vpObj = payload.get("vp");
+        Object vpObj = payload == null ? null : payload.get("vp");
         if (vpObj == null) {
             throw new Exception("vp claim not found in JWT payload");
         }
@@ -208,7 +204,7 @@ public final class JWTPresentation implements Presentation {
 
     @Override
     public byte[] getContents() throws Exception {
-        return payloadData.toJSON();
+        return GoJson.marshal(payloadData);
     }
 
     @Override
@@ -267,7 +263,7 @@ public final class JWTPresentation implements Presentation {
             claims.put("aud", o.getDomain());
         }
         String header = signingInput.substring(0, signingInput.indexOf('.'));
-        return new Pending(claims, header + "." + base64Url(MAPPER.writeValueAsBytes(claims)));
+        return new Pending(claims, header + "." + base64Url(GoJson.marshal(claims)));
     }
 
     private static void rejectBuildTimeOptions(PresentationOptions o, boolean signedOutside) throws Exception {

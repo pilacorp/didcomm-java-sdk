@@ -47,13 +47,16 @@ public final class ECDSASDCredential implements Credential {
     }
 
     public static List<String> dotPathsToPointers(List<String> paths) {
+        if (paths == null) {
+            return List.of();
+        }
         return paths.stream()
-                .filter(p -> p != null && !p.isBlank())
+                .filter(p -> p != null && !p.isEmpty())
                 .map(p -> {
                     if (p.startsWith("/")) {
                         return p;
                     }
-                    return "/" + Arrays.stream(p.split("\\."))
+                    return "/" + Arrays.stream(p.split("\\.", -1))
                             .map(seg -> seg.replace("~", "~0").replace("/", "~1"))
                             .collect(Collectors.joining("/"));
                 })

@@ -1,7 +1,6 @@
 package com.pila.credential.vc;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.pila.credential.common.util.GoJson;
 import com.pila.credential.common.dto.Proof;
 import com.pila.credential.common.jsonmap.JSONMap;
 import com.pila.credential.common.signer.DefaultSignerProvider;
@@ -22,8 +21,6 @@ import java.util.Map;
  * EcdsaSecp256k1Signature2019). Proofs are appended to the proof set, never replaced.
  */
 public class JSONCredential implements SignableCredential {
-    private static final ObjectMapper MAPPER = new ObjectMapper();
-
     private CredentialData credentialData;
 
     private JSONCredential() {
@@ -53,8 +50,7 @@ public class JSONCredential implements SignableCredential {
         if (!CredentialParser.isJSONCredential(rawJSON)) {
             throw new Exception("invalid JSON format");
         }
-        CredentialData m = new CredentialData(MAPPER.readValue(rawJSON, new TypeReference<Map<String, Object>>() {
-        }));
+        CredentialData m = new CredentialData(GoJson.parseObject(rawJSON));
         CredentialSupport.requireCredentialProperties(m);
 
         JSONCredential e = new JSONCredential();
@@ -100,7 +96,8 @@ public class JSONCredential implements SignableCredential {
         VerificationMethodKeyKind kind = VerificationMethodKeyKind.fromEntry(vm);
         PublicKey vmPub = switch (kind) {
             case SECP256K1, P256 -> resolver.ecPublicKeyFromEntry(vm);
-            default -> throw new Exception("verification method " + vmURL + " has an unrecognized key type");
+            case UNKNOWN -> throw new Exception("verification method " + vmURL + " has an unrecognized key type");
+            default -> throw new Exception("unsupported key kind " + kind.label() + " for a JSON-LD proof");
         };
 
         JSONMap map = credentialData;
@@ -176,7 +173,7 @@ public class JSONCredential implements SignableCredential {
 
     @Override
     public byte[] getContents() throws Exception {
-        return credentialData.toJSON();
+        return GoJson.marshal(credentialData);
     }
 
     @Override
@@ -210,6 +207,8 @@ public class JSONCredential implements SignableCredential {
                 throw new com.pila.credential.common.error.CredentialException(
                         com.pila.credential.common.error.CredentialException.Code.INVALID_PROOF, "invalid proof");
             }
+            credentialData.requireProofBy(Vcdm.didFromField(credentialData.get("issuer")), "issuer", null,
+                    o.getProofVerificationMethod());
         }
         if (o.isCheckExpiration()) {
             try {

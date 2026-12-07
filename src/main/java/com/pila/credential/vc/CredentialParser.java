@@ -1,5 +1,6 @@
 package com.pila.credential.vc;
 
+import com.pila.credential.common.util.GoJson;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pila.credential.common.sdjwt.SDJWT;
@@ -26,15 +27,7 @@ public class CredentialParser {
         }
 
         try {
-            // Check if it's valid JSON
-            objectMapper.readTree(rawCredential);
-
-            // Try to parse as a map
-            Map<String, Object> jsonMap = objectMapper.readValue(rawCredential,
-                    new TypeReference<Map<String, Object>>() {
-                    });
-
-            return jsonMap != null;
+            return GoJson.parseObject(rawCredential) != null;
         } catch (Exception e) {
             return false;
         }

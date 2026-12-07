@@ -1,5 +1,6 @@
 package com.pila.credential.vp;
 
+import java.util.Map;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pila.credential.common.util.Rfc3339;
 import com.pila.credential.common.util.VCUtil;
@@ -30,7 +31,11 @@ public final class PresentationHelper {
 
         PresentationData vpJSON = new PresentationData();
         if (vpc.getContext() != null && !vpc.getContext().isEmpty()) {
-            vpJSON.put("@context", VCUtil.serializeContexts(vpc.getContext()));
+            try {
+                vpJSON.put("@context", VCUtil.serializeContexts(vpc.getContext()));
+            } catch (Exception e) {
+                throw new Exception("invalid @context: " + e.getMessage(), e);
+            }
         }
         if (vpc.getId() != null && !vpc.getId().isEmpty()) {
             vpJSON.put("id", vpc.getId());
@@ -73,11 +78,12 @@ public final class PresentationHelper {
      */
     public static void verifyEmbeddedCredentials(PresentationData data, PresentationOptions options)
             throws Exception {
+        requireReadableContents(data);
         Object raw = data.get("verifiableCredential");
-        if (raw == null) {
+        List<?> items = raw instanceof List<?> l ? l : raw == null ? List.of() : List.of(raw);
+        if (items.isEmpty()) {
             throw new Exception("failed to verify presentation: credential input is nil");
         }
-        List<?> items = raw instanceof List<?> l ? l : List.of(raw);
 
         CredentialOptions vcOpts = options.getVcOptions() != null ? options.getVcOptions().copyForPresentation()
                 : new CredentialOptions();
@@ -85,7 +91,7 @@ public final class PresentationHelper {
         if (vcOpts.getResolver() == null) {
             vcOpts.setResolver(options.effectiveResolver());
         }
-        if (vcOpts.getClockSkewLeewayMs() == 0) {
+        if (!vcOpts.isLeewaySet() && vcOpts.getClockSkewLeewayMs() == 0) {
             vcOpts.setClockSkewLeewayMs(options.getClockSkewLeewayMs());
         }
 
@@ -110,7 +116,31 @@ public final class PresentationHelper {
         }
     }
 
+    /** Go parsePresentationContents: VC validation also refuses a presentation it cannot read. */
+    private static void requireReadableContents(PresentationData data) throws Exception {
+        if (data.get("@context") instanceof List<?> context) {
+            for (Object entry : context) {
+                if (!(entry instanceof String || entry instanceof Map)) {
+                    throw new Exception("failed to parse presentation contents: unsupported context type");
+                }
+            }
+        }
+        if (!(data.get("type") instanceof String || data.get("type") instanceof List)) {
+            throw new Exception("failed to parse presentation contents: unsupported type field");
+        }
+        for (String name : new String[] {"validFrom", "validUntil"}) {
+            if (data.get(name) instanceof String s) {
+                try {
+                    Rfc3339.parse(s);
+                } catch (Exception e) {
+                    throw new Exception("failed to parse presentation contents: failed to parse " + name + ": "
+                            + e.getMessage(), e);
+                }
+            }
+        }
+    }
+
     public static void checkExpiration(PresentationData data, long leewayMs) throws Exception {
-        Vcdm.checkValidityPeriod("presentation", data.get("validFrom"), data.get("validUntil"), leewayMs);
+        Vcdm.checkValidityPeriod("presentation", data, leewayMs);
     }
 }

@@ -51,7 +51,7 @@ public final class SigningKey {
             case P256 -> "ES256";
             case SECP256K1 -> "ES256K";
             default -> throw new Exception("verification method " + signing.url()
-                    + " has an unrecognized or unsupported key type for JWT signing");
+                    + " holds a key that is unrecognized or not supported for JWT");
         };
         PublicKey pub = VerificationMethodMaterial.ecPublicKeyFromEntry(vm);
         return new SigningKey(signing.url(), alg, pub);
@@ -75,7 +75,8 @@ public final class SigningKey {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(signingInput.getBytes(StandardCharsets.UTF_8));
             if (!Crypto.verifyEcdsaRaw(publicKey, digest, signature)) {
                 throw new Exception("the signature does not verify against verification method " + id
-                        + ": it was made by another key or over data other than the signing input");
+                        + ": it was made by another key or over data other than the signing input — to sign with "
+                        + "another key, pass withVerificationMethodKey to the newJWT / newJOSE constructor");
             }
         }
         return Base64.getUrlEncoder().withoutPadding().encodeToString(signature);

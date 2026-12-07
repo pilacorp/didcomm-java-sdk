@@ -1,7 +1,6 @@
 package com.pila.credential.vp;
 
 import com.pila.credential.common.signer.DefaultSignerProvider;
-import com.pila.credential.vc.CredentialConfig;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.bouncycastle.jce.ECNamedCurveTable;
@@ -31,7 +30,7 @@ class JWTPresentationTest {
 
         HttpServer server = startDidResolver(holder, kid, pub);
         try {
-            CredentialConfig.init("http://127.0.0.1:" + server.getAddress().getPort());
+            PresentationConfig.init("http://127.0.0.1:" + server.getAddress().getPort());
 
             PresentationContents pc = new PresentationContents();
             pc.setContext(List.of("https://www.w3.org/ns/credentials/v2"));
