@@ -104,6 +104,16 @@ public final class Vcdm {
         }
     }
 
+    /** As above, reading the document: a member that is present must be a string, so null is refused (Go). */
+    public static void checkValidityPeriod(String what, Map<String, Object> doc, long leewayMs) throws Exception {
+        for (String name : new String[] {"validFrom", "validUntil"}) {
+            if (doc.containsKey(name) && doc.get(name) == null) {
+                throw new Exception("failed to parse " + name + ": field \"" + name + "\" must be a string, got null");
+            }
+        }
+        checkValidityPeriod(what, doc.get("validFrom"), doc.get("validUntil"), leewayMs);
+    }
+
     private static Instant parseTime(String name, Object v) throws Exception {
         if (!(v instanceof String s)) {
             throw new Exception("failed to parse " + name + ": field \"" + name + "\" must be a string, got "

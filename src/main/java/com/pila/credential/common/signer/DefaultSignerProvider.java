@@ -1,19 +1,17 @@
 package com.pila.credential.common.signer;
 
-import org.bouncycastle.asn1.ASN1Integer;
-import org.bouncycastle.asn1.ASN1Sequence;
-import org.bouncycastle.asn1.DLSequence;
+import org.bouncycastle.crypto.digests.SHA256Digest;
+import org.bouncycastle.crypto.params.ECDomainParameters;
+import org.bouncycastle.crypto.params.ECPrivateKeyParameters;
+import org.bouncycastle.crypto.signers.ECDSASigner;
+import org.bouncycastle.crypto.signers.HMacDSAKCalculator;
 import org.bouncycastle.jce.ECNamedCurveTable;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.bouncycastle.jce.spec.ECParameterSpec;
-import org.bouncycastle.jce.spec.ECPrivateKeySpec;
 import org.bouncycastle.util.encoders.Hex;
 
 import java.math.BigInteger;
-import java.security.KeyFactory;
-import java.security.PrivateKey;
 import java.security.Security;
-import java.security.Signature;
 import java.util.Arrays;
 
 /**
@@ -34,7 +32,7 @@ public final class DefaultSignerProvider implements SignerProvider {
         }
     }
 
-    private final PrivateKey privateKey;
+    private final BigInteger d;
 
     /**
      * Creates a DefaultSignerProvider from a hex-encoded private key.
@@ -51,8 +49,7 @@ public final class DefaultSignerProvider implements SignerProvider {
         if (hex.length() != 64 || d.signum() == 0 || d.compareTo(CURVE_SPEC.getN()) >= 0) {
             throw new IllegalArgumentException("private key must be 32 bytes with 1 <= d < n");
         }
-        KeyFactory kf = KeyFactory.getInstance("EC", "BC");
-        this.privateKey = kf.generatePrivate(new ECPrivateKeySpec(d, CURVE_SPEC));
+        this.d = d;
     }
 
     @Override
@@ -64,15 +61,14 @@ public final class DefaultSignerProvider implements SignerProvider {
             throw new IllegalArgumentException("digest must be 32 bytes");
         }
 
-        // Input is already a 32-byte digest -> use raw ECDSA without hashing again.
-        Signature sig = Signature.getInstance("NONEwithECDSA", "BC");
-        sig.initSign(privateKey);
-        sig.update(digest32);
-        byte[] der = sig.sign();
-
-        ASN1Sequence seq = (DLSequence) ASN1Sequence.fromByteArray(der);
-        BigInteger r = ((ASN1Integer) seq.getObjectAt(0)).getPositiveValue();
-        BigInteger s = ((ASN1Integer) seq.getObjectAt(1)).getPositiveValue();
+        // Input is already a 32-byte digest: raw ECDSA without hashing again, with the RFC 6979 nonce Go's
+        // libsecp256k1 uses, so the same key and input give the same signature bytes in both SDKs.
+        ECDSASigner signer = new ECDSASigner(new HMacDSAKCalculator(new SHA256Digest()));
+        signer.init(true, new ECPrivateKeyParameters(d, new ECDomainParameters(
+                CURVE_SPEC.getCurve(), CURVE_SPEC.getG(), CURVE_N, CURVE_SPEC.getH())));
+        BigInteger[] sig = signer.generateSignature(digest32);
+        BigInteger r = sig[0];
+        BigInteger s = sig[1];
 
         // Enforce low-S to reduce ECDSA signature malleability.
         if (s.compareTo(CURVE_N_HALF) > 0) {

@@ -1,5 +1,6 @@
 package com.pila.credential.common.jsonmap;
 
+import com.pila.credential.common.error.CredentialException;
 import com.pila.credential.common.util.Base64Url;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -189,7 +190,7 @@ public class JSONMap extends HashMap<String, Object> {
                         "ecdsa-rdfc-2019 expects a 64-byte P-256 signature (r||s) but got " + signature.length);
             }
             if (vmPublicKey != null && !Crypto.verifyEcdsaRaw(vmPublicKey, signDigest, signature)) {
-                throw new Exception("signature verification failed against verification method");
+                throw new Exception("the signature does not verify against verification method " + verificationMethod);
             }
 
             proof.setProofValue(Multibase.encodeBase58Btc(signature));
@@ -253,7 +254,7 @@ public class JSONMap extends HashMap<String, Object> {
             }
             signature = normalizeLowS(signature);
             if (vmPublicKey != null && !Crypto.verifyEcdsaRaw(vmPublicKey, signDigest, signature)) {
-                throw new Exception("signature verification failed against verification method");
+                throw new Exception("the signature does not verify against verification method " + verificationMethod);
             }
 
             String encSig = Base64.getUrlEncoder().withoutPadding().encodeToString(signature);
@@ -469,6 +470,32 @@ public class JSONMap extends HashMap<String, Object> {
             throw new Exception("no proof bound to verification method " + proofVerificationMethod);
         }
         return true;
+    }
+
+    /**
+     * Java-only: Go never compares the signer with the document, so any DID could sign for another. One of the
+     * checked proofs must be by {@code did} (other proofs may be co-signatures) and, with {@code purpose}, state
+     * it. A JwtProof2020 is checked as assertionMethod only, so it cannot satisfy a purpose.
+     */
+    public void requireProofBy(String did, String role, String purpose, String proofVerificationMethod)
+            throws Exception {
+        boolean selected = proofVerificationMethod != null && !proofVerificationMethod.isEmpty();
+        for (Proof p : proofs()) {
+            if (selected && !proofVerificationMethod.equals(p.getVerificationMethod())) {
+                continue;
+            }
+            boolean jwt = JWT_PROOF_2020.equals(p.getType());
+            String url = jwt ? jwtVerificationMethodUrl(p) : p.getVerificationMethod();
+            if (did != null && did.equals(didFromVerificationMethod(url))
+                    && (purpose == null || (!jwt && purpose.equals(p.getProofPurpose())))) {
+                return;
+            }
+            if (selected) {
+                break; // verifyProof checked only the first proof bound to this method
+            }
+        }
+        throw new CredentialException(CredentialException.Code.INVALID_PROOF, "no verified proof is by the "
+                + role + " " + did + (purpose == null ? "" : " with proofPurpose " + purpose));
     }
 
     private boolean verifyOneProof(CredentialResolver resolver, Proof proof) throws Exception {

@@ -28,6 +28,7 @@ public class CredentialOptions {
     private boolean checkExpiration;
     private boolean checkRevocation;
     private long clockSkewLeewayMs;
+    private boolean leewaySet;
     private String didBaseURL;
     private String verificationMethodKey = "";
     private List<String> sdDisclosures = new ArrayList<>();
@@ -77,6 +78,7 @@ public class CredentialOptions {
 
     public CredentialOptions withLeewayMs(long ms) {
         this.clockSkewLeewayMs = Math.max(ms, 0);
+        this.leewaySet = true;
         return this;
     }
 
@@ -171,6 +173,7 @@ public class CredentialOptions {
         c.checkExpiration = checkExpiration;
         c.checkRevocation = checkRevocation;
         c.clockSkewLeewayMs = clockSkewLeewayMs;
+        c.leewaySet = leewaySet;
         c.didBaseURL = didBaseURL;
         c.verificationMethodKey = verificationMethodKey;
         c.sdDisclosures = sdDisclosures;

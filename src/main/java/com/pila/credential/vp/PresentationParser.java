@@ -1,5 +1,6 @@
 package com.pila.credential.vp;
 
+import com.pila.credential.common.util.GoJson;
 import com.pila.credential.common.util.Base64Url;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -31,8 +32,7 @@ public final class PresentationParser {
             throw new Exception("presentation is empty");
         }
         try {
-            if (MAPPER.readValue(raw, new TypeReference<Map<String, Object>>() {
-            }) != null) {
+            if (GoJson.parseObject(raw) != null) {
                 return JSONPresentation.parse(raw, opts);
             }
         } catch (com.fasterxml.jackson.core.JsonProcessingException notJson) {

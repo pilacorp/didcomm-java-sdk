@@ -1,5 +1,6 @@
 package com.pila.credential.vc;
 
+import com.pila.credential.common.util.GoJson;
 import com.pila.credential.common.util.Base64Url;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -96,10 +97,6 @@ public class JOSECredential implements SignableCredential {
         }
         vcc = copyContents(vcc);
         vcc.setContext(requireV2Context(vcc.getContext()));
-        if (vcc.getTypes() == null || vcc.getTypes().isEmpty()) {
-            vcc.setTypes(List.of("VerifiableCredential"));
-        }
-
         CredentialData m = CredentialHelper.serializeCredentialContents(vcc);
         Map<String, Object> vcMap = new HashMap<>(m);
         // The same check parse runs, so the two ends cannot disagree about what a vc+jwt is.
@@ -111,7 +108,12 @@ public class JOSECredential implements SignableCredential {
         input.hashAlgorithm = o.getSdAlg() == null || o.getSdAlg().isEmpty() ? null : o.getSdAlg();
         input.shuffle = o.isSdShuffle();
         input.decoys = o.getSdDecoys();
-        SDJWTResult result = SDJWTDisclosure.buildDisclosures(input);
+        SDJWTResult result;
+        try {
+            result = SDJWTDisclosure.buildDisclosures(input);
+        } catch (Exception e) {
+            throw new Exception("failed to build SD-JWT disclosures: " + e.getMessage(), e);
+        }
         vcMap = result.processedVC;
         List<String> disclosures = new ArrayList<>(result.disclosures);
         if (o.getSdDisclosures() != null) {
@@ -310,7 +312,7 @@ public class JOSECredential implements SignableCredential {
 
     @Override
     public byte[] getContents() throws Exception {
-        return MAPPER.writeValueAsBytes(payloadData);
+        return GoJson.marshal(payloadData);
     }
 
     @Override
@@ -411,13 +413,16 @@ public class JOSECredential implements SignableCredential {
     }
 
     private static String encodeJson(Object value) throws Exception {
-        byte[] json = MAPPER.writeValueAsBytes(value);
+        byte[] json = GoJson.marshal(value);
         return Base64.getUrlEncoder().withoutPadding().encodeToString(json);
     }
 
     private static Map<String, Object> decodeJson(String encoded) throws Exception {
         byte[] bytes = Base64Url.decode(encoded);
-        return MAPPER.readValue(bytes, new TypeReference<Map<String, Object>>() {
-        });
+        Map<String, Object> m = GoJson.parseObject(bytes);
+        if (m == null) {
+            throw new Exception("JWT segment is not a JSON object");
+        }
+        return m;
     }
 }

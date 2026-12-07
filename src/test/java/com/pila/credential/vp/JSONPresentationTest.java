@@ -1,7 +1,6 @@
 package com.pila.credential.vp;
 
 import com.pila.credential.common.signer.DefaultSignerProvider;
-import com.pila.credential.vc.CredentialConfig;
 import com.pila.credential.vc.CredentialContents;
 import com.pila.credential.vc.JSONCredential;
 import com.sun.net.httpserver.HttpExchange;
@@ -35,7 +34,8 @@ public class JSONPresentationTest {
 
         HttpServer server = startDidResolver(verificationMethod, publicKeyHex);
         try {
-            CredentialConfig.init("http://127.0.0.1:" + server.getAddress().getPort());
+            com.pila.credential.vc.CredentialConfig.init("http://127.0.0.1:" + server.getAddress().getPort());
+            PresentationConfig.init("http://127.0.0.1:" + server.getAddress().getPort());
 
             CredentialContents vcContents = new CredentialContents();
             vcContents.setIssuer(holderDid);

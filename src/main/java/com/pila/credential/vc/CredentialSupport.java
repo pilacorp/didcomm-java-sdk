@@ -135,7 +135,7 @@ final class CredentialSupport {
     }
 
     static void checkExpiration(Map<String, Object> c, long leewayMs) throws Exception {
-        Vcdm.checkValidityPeriod("credential", c.get("validFrom"), c.get("validUntil"), leewayMs);
+        Vcdm.checkValidityPeriod("credential", c, leewayMs);
     }
 
     /**
