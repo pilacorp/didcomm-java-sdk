@@ -39,7 +39,8 @@ public final class LegacyTx {
         if (sig == null || sig.length != 65) {
             throw new Exception("wrong size for signature: got " + (sig == null ? 0 : sig.length) + ", want 65");
         }
-        int recId = (sig[64] + 35) & 0xff;
+        // chain id 0 keeps the pre-EIP-155 v of 27 + recovery id (go-ethereum EIP155Signer.SignatureValues)
+        int recId = (sig[64] + (chainId == 0 ? 27 : 35)) & 0xff;
         BigInteger r = new BigInteger(1, Arrays.copyOfRange(sig, 0, 32));
         BigInteger s = new BigInteger(1, Arrays.copyOfRange(sig, 32, 64));
         BigInteger v = BigInteger.valueOf(recId + 2L * chainId);
