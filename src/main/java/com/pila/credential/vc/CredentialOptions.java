@@ -17,6 +17,7 @@ import java.util.List;
 @Getter
 @Setter
 public class CredentialOptions {
+    private boolean allowNonDidIssuer;
     /** Loads a credential schema JSON by id (Go {@code SchemaLoaderFunc}). */
     @FunctionalInterface
     public interface SchemaLoader {
@@ -45,6 +46,21 @@ public class CredentialOptions {
     public CredentialOptions withVerifyProof() {
         this.verifyProof = true;
         return this;
+    }
+
+    /**
+     * Accepts a JSON-LD credential whose {@code issuer} is not a DID (an https URL, as in the W3C Data Integrity
+     * test vectors) although the proof is made by a DID key. By default such a credential is refused, because
+     * nothing then ties the signing key to the named issuer: use this only when the caller establishes that
+     * itself (a trust list of verification methods). An issuer that is a DID must always be the signer.
+     */
+    public CredentialOptions withAllowNonDidIssuer() {
+        this.allowNonDidIssuer = true;
+        return this;
+    }
+
+    boolean isAllowNonDidIssuer() {
+        return allowNonDidIssuer;
     }
 
     public CredentialOptions withCheckExpiration() {
@@ -171,6 +187,7 @@ public class CredentialOptions {
         c.validateSchema = validateSchema;
         c.verifyProof = verifyProof;
         c.checkExpiration = checkExpiration;
+        c.allowNonDidIssuer = allowNonDidIssuer;
         c.checkRevocation = checkRevocation;
         c.clockSkewLeewayMs = clockSkewLeewayMs;
         c.leewaySet = leewaySet;

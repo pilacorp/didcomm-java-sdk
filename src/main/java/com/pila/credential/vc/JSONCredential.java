@@ -207,8 +207,10 @@ public class JSONCredential implements SignableCredential {
                 throw new com.pila.credential.common.error.CredentialException(
                         com.pila.credential.common.error.CredentialException.Code.INVALID_PROOF, "invalid proof");
             }
-            credentialData.requireProofBy(Vcdm.didFromField(credentialData.get("issuer")), "issuer", null,
-                    o.getProofVerificationMethod());
+            String issuer = Vcdm.didFromField(credentialData.get("issuer"));
+            if (!(o.isAllowNonDidIssuer() && issuer != null && !issuer.startsWith("did:"))) {
+                credentialData.requireProofBy(issuer, "issuer", null, o.getProofVerificationMethod());
+            }
         }
         if (o.isCheckExpiration()) {
             try {
