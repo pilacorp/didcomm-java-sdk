@@ -1,5 +1,6 @@
 package com.pila.credential.vp;
 
+import com.pila.credential.common.util.Base64Url;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pila.credential.common.dto.Proof;
@@ -351,7 +352,7 @@ public final class JOSEPresentation implements Presentation {
 
     private static Map<String, Object> decode(String b64, String what) throws Exception {
         try {
-            return MAPPER.readValue(Base64.getUrlDecoder().decode(b64), new TypeReference<LinkedHashMap<String, Object>>() {
+            return MAPPER.readValue(Base64Url.decode(b64), new TypeReference<LinkedHashMap<String, Object>>() {
             });
         } catch (Exception e) {
             throw new Exception("failed to decode " + what + ": " + e.getMessage(), e);

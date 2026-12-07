@@ -1,5 +1,6 @@
 package com.pila.credential.vp;
 
+import com.pila.credential.common.util.Base64Url;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pila.credential.common.dto.Proof;
@@ -105,7 +106,7 @@ public final class JWTPresentation implements Presentation {
         String[] parts = trimmed.split("\\.");
         Map<String, Object> payload;
         try {
-            payload = MAPPER.readValue(Base64.getUrlDecoder().decode(parts[1]),
+            payload = MAPPER.readValue(Base64Url.decode(parts[1]),
                     new TypeReference<LinkedHashMap<String, Object>>() {
                     });
         } catch (Exception e) {

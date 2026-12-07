@@ -1,5 +1,6 @@
 package com.pila.credential.vc;
 
+import com.pila.credential.common.util.Base64Url;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pila.credential.common.dto.Proof;
@@ -65,7 +66,7 @@ public class JOSECredential implements SignableCredential {
             return null;
         }
         try {
-            byte[] headerBytes = Base64.getUrlDecoder().decode(parts[0]);
+            byte[] headerBytes = Base64Url.decode(parts[0]);
             Map<String, Object> header = MAPPER.readValue(headerBytes, new TypeReference<Map<String, Object>>() {
             });
             Object typ = header.get("typ");
@@ -415,7 +416,7 @@ public class JOSECredential implements SignableCredential {
     }
 
     private static Map<String, Object> decodeJson(String encoded) throws Exception {
-        byte[] bytes = Base64.getUrlDecoder().decode(encoded);
+        byte[] bytes = Base64Url.decode(encoded);
         return MAPPER.readValue(bytes, new TypeReference<Map<String, Object>>() {
         });
     }

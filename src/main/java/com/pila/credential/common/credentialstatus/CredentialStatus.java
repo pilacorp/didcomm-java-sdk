@@ -1,5 +1,6 @@
 package com.pila.credential.common.credentialstatus;
 
+import com.pila.credential.common.util.Base64Url;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -62,7 +63,7 @@ public final class CredentialStatus {
         if (!"revocation".equals(statusPurpose)) {
             return false;
         }
-        byte[] bits = decompress(Base64.getUrlDecoder().decode(encodedList));
+        byte[] bits = decompress(Base64Url.decode(encodedList));
         int max = bits.length * 8 - 1;
         if (position < 0 || position > max) {
             throw new Exception("position " + position + " is out of range for bitstring of length " + bits.length

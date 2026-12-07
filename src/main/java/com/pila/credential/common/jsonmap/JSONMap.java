@@ -1,5 +1,6 @@
 package com.pila.credential.common.jsonmap;
 
+import com.pila.credential.common.util.Base64Url;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pila.credential.common.crypto.Crypto;
@@ -524,7 +525,7 @@ public class JSONMap extends HashMap<String, Object> {
         int dot = jws == null ? -1 : jws.indexOf('.');
         if (dot > 0) {
             try {
-                Object kid = objectMapper.readValue(Base64.getUrlDecoder().decode(jws.substring(0, dot)),
+                Object kid = objectMapper.readValue(Base64Url.decode(jws.substring(0, dot)),
                         new TypeReference<Map<String, Object>>() {
                         }).get("kid");
                 if (kid instanceof String k && !k.isEmpty()) {
@@ -561,7 +562,7 @@ public class JSONMap extends HashMap<String, Object> {
         byte[] signingInput = JwsDetached.signingInput(parts[0], canonicalize());
         byte[] sig;
         try {
-            sig = Base64.getUrlDecoder().decode(parts[1]);
+            sig = Base64Url.decode(parts[1]);
         } catch (IllegalArgumentException e) {
             throw new Exception("decode jws signature: " + e.getMessage(), e);
         }

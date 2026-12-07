@@ -1,5 +1,6 @@
 package com.pila.credential.vc;
 
+import com.pila.credential.common.util.Base64Url;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pila.credential.common.dto.Proof;
@@ -122,7 +123,7 @@ public class JWTCredential implements SignableCredential {
         String[] parts = jwt.split("\\.");
         Map<String, Object> payloadMap;
         try {
-            payloadMap = MAPPER.readValue(Base64.getUrlDecoder().decode(parts[1]),
+            payloadMap = MAPPER.readValue(Base64Url.decode(parts[1]),
                     new TypeReference<LinkedHashMap<String, Object>>() {
                     });
         } catch (Exception e) {

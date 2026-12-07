@@ -1,5 +1,6 @@
 package com.pila.credential.common.ecdsasd;
 
+import com.pila.credential.common.util.Base64Url;
 import com.upokecenter.cbor.CBORObject;
 import com.upokecenter.cbor.CBOREncodeOptions;
 import com.upokecenter.cbor.CBORType;
@@ -124,7 +125,7 @@ public final class ProofValue {
                 throw new Exception("ecdsasd: label map key " + k);
             }
             long num = Long.parseLong(k.substring(4));
-            byte[] b = Base64.getUrlDecoder().decode(e.getValue().substring(1));
+            byte[] b = Base64Url.decode(e.getValue().substring(1));
             out.Add(CBORObject.FromObject(num), CBORObject.FromObject(b));
         }
         return out;
@@ -151,7 +152,7 @@ public final class ProofValue {
         if (proofValue == null || proofValue.isEmpty() || proofValue.charAt(0) != 'u') {
             throw new Exception("ecdsasd: proof value must be base64url-no-pad multibase ('u')");
         }
-        byte[] raw = Base64.getUrlDecoder().decode(proofValue.substring(1));
+        byte[] raw = Base64Url.decode(proofValue.substring(1));
         if (raw.length < header.length || !Arrays.equals(Arrays.copyOf(raw, header.length), header)) {
             throw new Exception("ecdsasd: proof value has wrong header");
         }

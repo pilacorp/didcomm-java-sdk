@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
  */
 public final class Rfc8785 {
     // ponytail: Go's ParseFloat also takes hex floats ("0x1p-2"); those are rejected here.
-    private static final Pattern NUMBER = Pattern.compile("[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?");
+    private static final Pattern NUMBER = Pattern.compile("[+-]?(?:\\d++(?:\\.\\d*+)?|\\.\\d++)(?:[eE][+-]?\\d++)?"); // possessive: linear, no quadratic backtracking
     private static final byte[] ASCII_ESCAPES = {'\\', '"', 'b', 'f', 'n', 'r', 't'};
     private static final byte[] BINARY_ESCAPES = {'\\', '"', '\b', '\f', '\n', '\r', '\t'};
 

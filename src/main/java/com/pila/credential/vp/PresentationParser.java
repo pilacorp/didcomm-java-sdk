@@ -1,5 +1,6 @@
 package com.pila.credential.vp;
 
+import com.pila.credential.common.util.Base64Url;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -43,7 +44,7 @@ public final class PresentationParser {
         }
         if (isJWTShaped(val)) {
             try {
-                Map<String, Object> header = MAPPER.readValue(Base64.getUrlDecoder().decode(val.split("\\.")[0]),
+                Map<String, Object> header = MAPPER.readValue(Base64Url.decode(val.split("\\.")[0]),
                         new TypeReference<Map<String, Object>>() {
                         });
                 if (header.get("typ") instanceof String typ && JOSEPresentation.isJOSEPresentationTyp(typ)) {
