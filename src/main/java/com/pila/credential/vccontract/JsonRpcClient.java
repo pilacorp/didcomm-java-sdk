@@ -46,7 +46,11 @@ public final class JsonRpcClient implements ReceiptSource, CallSource {
             if (root.hasNonNull("error")) {
                 throw new VcContractException(method + ": " + root.get("error"));
             }
-            return root.path("result");
+            // no "result" member at all is a broken node, not a null answer (go-ethereum ErrNoResult)
+            if (!root.has("result")) {
+                throw new VcContractException(method + ": JSON-RPC response has no result");
+            }
+            return root.get("result");
         } catch (IOException e) {
             throw new VcContractException(method + " failed: " + e.getMessage(), e);
         } catch (InterruptedException e) {
@@ -58,13 +62,20 @@ public final class JsonRpcClient implements ReceiptSource, CallSource {
     @Override
     public TxReceipt getTransactionReceipt(String txHash) {
         JsonNode r = rpc("eth_getTransactionReceipt", List.of(txHash));
-        if (r.isNull() || r.isMissingNode()) {
+        if (r.isNull()) {
             throw new VcContractException.TxNotFound();
         }
+        // "could not check" must never read as "reverted" or "no anchoring"
+        if (!r.isObject() || !r.path("logs").isArray()) {
+            throw new VcContractException("invalid transaction receipt");
+        }
         String status = r.path("status").asText("0x0");
+        if (!status.startsWith("0x") || status.length() < 3) {
+            throw new VcContractException("invalid receipt status: " + status);
+        }
         long st;
         try {
-            st = status.startsWith("0x") && status.length() > 2 ? Long.parseLong(status.substring(2), 16) : 0;
+            st = Long.parseLong(status.substring(2), 16);
         } catch (NumberFormatException e) {
             throw new VcContractException("invalid receipt status: " + status, e);
         }
