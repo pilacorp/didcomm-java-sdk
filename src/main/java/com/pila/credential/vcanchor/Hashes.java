@@ -1,14 +1,18 @@
 package com.pila.credential.vcanchor;
 
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 final class Hashes {
+    /** Go strings.TrimSpace: the Unicode White_Space property ({@link String#trim} differs both ways). */
+    private static final Pattern EDGE_SPACE = Pattern.compile("^\\p{IsWhite_Space}+|(?<!\\p{IsWhite_Space})\\p{IsWhite_Space}+$");
+
     private Hashes() {
     }
 
     /** Go normalizeHash32: trim, lowercase, strip 0x, exactly 32 bytes of hex; returns "0x"+hex. */
     static String normalize32(String value) {
-        String s = value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
+        String s = value == null ? "" : EDGE_SPACE.matcher(value).replaceAll("").toLowerCase(Locale.ROOT);
         if (s.startsWith("0x")) {
             s = s.substring(2);
         }

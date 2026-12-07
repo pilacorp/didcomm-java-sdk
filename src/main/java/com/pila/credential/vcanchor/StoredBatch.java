@@ -1,5 +1,6 @@
 package com.pila.credential.vcanchor;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
@@ -8,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** What a {@link Store} persists. Mutable bean: a Store should hand out copies ({@link #copy()}). */
+@JsonIgnoreProperties(ignoreUnknown = true)
 @JsonPropertyOrder({"issuer_did", "external_tree_id", "root", "leaf_count", "hash_scheme", "leaves_digest",
         "ordered_vc_hashes", "tx_hash", "status", "anchored_at_unix", "created_at_unix", "last_modified_unix"})
 public final class StoredBatch {

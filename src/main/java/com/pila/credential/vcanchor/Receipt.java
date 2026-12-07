@@ -1,6 +1,7 @@
 package com.pila.credential.vcanchor;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
@@ -8,6 +9,7 @@ import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import java.util.List;
 
 /** Snake_case wire format identical to Go's vcanchor.Receipt (tx_hash omitted when empty). */
+@JsonIgnoreProperties(ignoreUnknown = true)
 @JsonPropertyOrder({"issuer_did", "external_tree_id", "vc_hash", "leaf_index", "leaf_count", "root", "proof",
         "tx_hash", "hash_scheme"})
 public final class Receipt {
