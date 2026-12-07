@@ -164,7 +164,12 @@ public final class Documents {
                 throw new Exception("verificationMethod: duplicate id " + vm.getId()
                         + " (#key-1 and #key-2 are reserved by GenerateDID)");
             }
-            String expected = DIDDocumentOps.vmTypeFor(vm);
+            String expected;
+            try {
+                expected = DIDDocumentOps.vmTypeFor(vm);
+            } catch (Exception e) {
+                throw new Exception("verificationMethod[" + i + "] (" + vm.getId() + "): " + e.getMessage(), e);
+            }
             if (!expected.equals(vm.getType())) {
                 throw new Exception("verificationMethod[" + i + "] (" + vm.getId() + "): type \"" + vm.getType()
                         + "\" does not match its key material: expected " + expected);
@@ -215,6 +220,10 @@ public final class Documents {
         root.put("@context", doc.getContext());
         root.put("id", doc.getId() == null ? "" : doc.getId());
         Object controller = doc.getController();
+        if (controller != null && !(controller instanceof String)) {
+            // Go's field is a string: such a document does not unmarshal there
+            throw new Exception("DID document controller must be a string");
+        }
         root.put("controller", controller == null ? "" : controller);
         List<Map<String, Object>> vms = null;
         if (doc.getVerificationMethod() != null) {
@@ -229,6 +238,21 @@ public final class Documents {
         root.put("didDocumentMetadata",
                 doc.getDidDocumentMetadata() == null ? null : sortObject(doc.getDidDocumentMetadata()));
         return MAPPER.writeValueAsString(root);
+    }
+
+    /** Writes a document as Go marshals it (the common DIDDocument model would add null members). */
+    public static final class GoJson extends com.fasterxml.jackson.databind.JsonSerializer<DIDDocument> {
+        @Override
+        public void serialize(DIDDocument doc, com.fasterxml.jackson.core.JsonGenerator out,
+                com.fasterxml.jackson.databind.SerializerProvider p) throws java.io.IOException {
+            String json;
+            try {
+                json = marshalGoJSON(doc);
+            } catch (Exception e) {
+                throw new java.io.IOException(e.getMessage(), e);
+            }
+            out.writeTree(MAPPER.readTree(json));
+        }
     }
 
     /** Go AddressFromPublicKeyHex: 33-byte compressed or 65-byte uncompressed, on secp256k1; only "0x" is stripped. */

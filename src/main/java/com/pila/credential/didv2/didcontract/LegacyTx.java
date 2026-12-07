@@ -11,7 +11,9 @@ import java.util.List;
 
 public final class LegacyTx {
     public static final class Signed {
+        @com.fasterxml.jackson.annotation.JsonProperty("TxHex")
         public String txHex;
+        @com.fasterxml.jackson.annotation.JsonProperty("TxHash")
         public String txHash;
     }
 

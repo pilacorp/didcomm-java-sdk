@@ -19,10 +19,14 @@ public final class DIDGenerator {
         this.didContract = baseConfig.contract();
     }
 
+    /** Jackson writes the Go wire format: {did, secret, document, transaction}. */
+    @com.fasterxml.jackson.annotation.JsonPropertyOrder({"did", "secret", "document", "transaction"})
     public static final class DIDTxResult {
         public String did;
+        @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = Documents.GoJson.class)
         public DIDDocument document;
         public LegacyTx.Signed transaction;
+        @com.fasterxml.jackson.annotation.JsonIgnore
         public String secretPrivateKeyHex;
         /** The generated private key (Go DIDTxResult.Secret); null unless produced by {@code generateDID}. */
         public Secret secret;
@@ -75,7 +79,11 @@ public final class DIDGenerator {
         String didIdentifier = Types.toDID(cfg.method, didAddr);
         DIDDocument didDoc = Documents.generateDIDDocument(didPublicKeyHex, didIdentifier, hash, issuerDID, didType,
                 metadata, cfg.extraVMs);
-        Documents.validateDIDDocument(didDoc);
+        try {
+            Documents.validateDIDDocument(didDoc);
+        } catch (Exception e) {
+            throw new Exception("invalid DID document: " + e.getMessage(), e);
+        }
         String docHash = Documents.hashDIDDocument(didDoc);
         LegacyTx.Signed tx = generateDIDCreateTransaction(didType, docHash, didAddr, issuerAddr, issuerSig,
                 Config.withDIDConfig(cfg));
@@ -128,9 +136,7 @@ public final class DIDGenerator {
     public final LegacyTx.Signed generateDIDCreateTransaction(int didType, String docHash, String didAddr,
             String issuerAddr, Issuer.IssuerSignature issuerSig, Consumer<Config>... options) throws Exception {
         Config cfg = resolve(options);
-        if (cfg.didSigner == null) {
-            throw new Exception("did signer is required");
-        }
+        // a missing signer is reported by the contract as "tx signer is required" (as Go)
         if (cfg.syncNonce) {
             cfg.nonce = syncedNonce(didAddr);
         }

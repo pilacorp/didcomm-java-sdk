@@ -55,7 +55,12 @@ public final class SubDIDSignatures {
         if (doc == null) {
             throw new Exception("subdid: document is nil");
         }
-        byte[] normalized = normalizeSignature(sig);
+        byte[] normalized;
+        try {
+            normalized = normalizeSignature(sig);
+        } catch (Exception e) {
+            throw consent(e.getMessage());
+        }
         Map<String, Object> meta = new TreeMap<>();
         if (doc.getDidDocumentMetadata() != null) {
             meta.putAll(doc.getDidDocumentMetadata());
@@ -64,32 +69,43 @@ public final class SubDIDSignatures {
         doc.setDidDocumentMetadata(Documents.sortObject(meta));
     }
 
-    public static byte[] getRootConsent(DIDDocument doc) throws Exception {
+    public static byte[] getRootConsent(DIDDocument doc) throws SubDIDException {
         if (doc == null) {
-            throw new Exception("subdid: root consent invalid: document is nil");
+            throw consent("document is nil");
         }
         Object value = doc.getDidDocumentMetadata() == null ? null : doc.getDidDocumentMetadata().get(ROOT_CONSENT_KEY);
         if (value == null) {
-            throw new Exception("subdid: root consent invalid: rootConsent is missing");
+            throw consent("rootConsent is missing");
         }
         if (!(value instanceof String s) || !STORED.matcher(s).matches()) {
-            throw new Exception(
-                    "subdid: root consent invalid: rootConsent must be 0x followed by 130 lowercase hex characters");
+            throw consent("rootConsent must be 0x followed by 130 lowercase hex characters");
         }
         byte[] sig = Hex.decode(s);
         int v = sig[64] & 0xff;
         if (v != 27 && v != 28) {
-            throw new Exception("subdid: root consent invalid: rootConsent v = " + v + ", want 27 or 28");
+            throw consent("rootConsent v = " + v + ", want 27 or 28");
         }
-        normalizeSignature(sig);
+        try {
+            normalizeSignature(sig);
+        } catch (Exception e) {
+            throw consent(e.getMessage());
+        }
         return sig;
     }
 
-    public static void verifyRootConsent(DIDDocument subDoc, String rootDID) throws Exception {
+    public static void verifyRootConsent(DIDDocument subDoc, String rootDID) throws SubDIDException {
         byte[] sig = getRootConsent(subDoc);
-        SubDIDDocuments.checkDID(rootDID);
-        SubDIDDocuments.checkDID(subDoc.getId());
-        checkSigner(rootConsentDigest(subDoc.getId()), sig, SubDIDDocuments.didAddress(rootDID));
+        try {
+            SubDIDDocuments.checkDID(rootDID);
+            SubDIDDocuments.checkDID(subDoc.getId());
+            checkSigner(rootConsentDigest(subDoc.getId()), sig, SubDIDDocuments.didAddress(rootDID));
+        } catch (Exception e) {
+            throw consent(e.getMessage());
+        }
+    }
+
+    private static SubDIDException consent(String why) {
+        return new SubDIDException(SubDIDException.Kind.CONSENT_INVALID, "subdid: root consent invalid: " + why);
     }
 
     public static byte[] signatureDigest(byte[] documentHash32) {
@@ -104,13 +120,18 @@ public final class SubDIDSignatures {
         return normalizeSignature(sub.sign(signatureDigest(h)));
     }
 
-    public static void verifyDocumentSignature(DIDDocument doc, byte[] sig) throws Exception {
-        byte[] normalized = normalizeSignature(sig);
-        if (doc == null) {
-            throw new Exception("subdid: sub-DID signature invalid: document is nil");
+    public static void verifyDocumentSignature(DIDDocument doc, byte[] sig) throws SubDIDException {
+        try {
+            byte[] normalized = normalizeSignature(sig);
+            if (doc == null) {
+                throw new Exception("document is nil");
+            }
+            byte[] h = SubDIDDocuments.docHashBytes(doc);
+            checkSigner(signatureDigest(h), normalized, SubDIDDocuments.didAddress(doc.getId()));
+        } catch (Exception e) {
+            throw new SubDIDException(SubDIDException.Kind.POSSESSION_INVALID,
+                    "subdid: sub-DID signature invalid: " + e.getMessage(), e);
         }
-        byte[] h = SubDIDDocuments.docHashBytes(doc);
-        checkSigner(signatureDigest(h), normalized, SubDIDDocuments.didAddress(doc.getId()));
     }
 
     private static void checkSigner(byte[] digest, byte[] storedSig, String address) throws Exception {

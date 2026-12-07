@@ -15,8 +15,11 @@ public final class GenerateSubDID {
     private GenerateSubDID() {
     }
 
+    /** Jackson writes the body of POST /api/v3/sub-did/register: {document, type, signature}. */
     public static final class Result {
+        @com.fasterxml.jackson.annotation.JsonIgnore
         public String did;
+        @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = Documents.GoJson.class)
         public DIDDocument document;
         public String type;
         public String signature;
@@ -49,16 +52,16 @@ public final class GenerateSubDID {
         SubDIDDocuments.validateSubDID(doc, rootDID);
         try {
             SubDIDSignatures.verifyRootConsent(doc, rootDID);
-        } catch (Exception e) {
-            throw new Exception("subdid: the root signer does not hold the primary key of " + rootDID + ": "
-                    + e.getMessage(), e);
+        } catch (SubDIDException e) {
+            throw new SubDIDException(e.kind(), "subdid: the root signer does not hold the primary key of " + rootDID
+                    + ": " + e.getMessage(), e);
         }
         byte[] sig = SubDIDSignatures.signDocument(doc, subSigner);
         try {
             SubDIDSignatures.verifyDocumentSignature(doc, sig);
-        } catch (Exception e) {
-            throw new Exception("subdid: the Sub-DID signer does not hold the key of " + subDID + ": " + e.getMessage(),
-                    e);
+        } catch (SubDIDException e) {
+            throw new SubDIDException(e.kind(), "subdid: the Sub-DID signer does not hold the key of " + subDID + ": "
+                    + e.getMessage(), e);
         }
         Result r = new Result();
         r.did = subDID;
