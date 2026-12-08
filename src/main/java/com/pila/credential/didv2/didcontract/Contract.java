@@ -93,6 +93,10 @@ public final class Contract {
         if (client == null) {
             throw new Exception("RPC client is not initialized, please check RPC URL and try again");
         }
+        // Go passes a common.Address: the node always sees 0x and lower case
+        if (Issuer.isAddress(address)) {
+            address = "0x" + Hex.normalize(address);
+        }
         BigInteger n;
         try {
             n = client.pendingNonceAt(address);

@@ -43,7 +43,7 @@ class VcContractTest {
         assertThrows(IllegalArgumentException.class, () -> CredentialRegistry.parseProof(List.of("0xzz")));
     }
 
-    @Test
+    @Test // CT-010, CT-012
     void verifyRequestValidate() {
         VerifyRequest r = new VerifyRequest();
         r.issuerAddress = "0x1111111111111111111111111111111111111111";
@@ -61,7 +61,7 @@ class VcContractTest {
         assertTrue(assertThrows(IllegalArgumentException.class, r::validate).getMessage().contains("index 1"));
     }
 
-    @Test
+    @Test // CT-011, CT-012
     void verifyByTxRequestValidate() {
         VerifyByTxRequest r = new VerifyByTxRequest();
         r.issuerAddress = REGISTRY;
@@ -82,7 +82,7 @@ class VcContractTest {
         assertThrows(IllegalArgumentException.class, r::validate);
     }
 
-    @Test
+    @Test // CT-016, CT-017, CT-018
     void foldProofMerkle() {
         String a = leaf(0x0a), b = leaf(0x0b), c = leaf(0x0c), d = leaf(0x0d);
         String ab = CredentialRegistry.hashPair(a, b), cd = CredentialRegistry.hashPair(c, d);
@@ -100,7 +100,7 @@ class VcContractTest {
         assertNotEquals(leaf(0x43), CredentialRegistry.foldProof(leaf(0x42), List.of()));
     }
 
-    @Test
+    @Test // CT-014, CT-015
     void hashPairSortedAndKnownVector() {
         assertEquals(CredentialRegistry.hashPair(leaf(1), leaf(2)), CredentialRegistry.hashPair(leaf(2), leaf(1)));
         String a = leaf(0x0a), b = leaf(0x0b), c = leaf(0x0c), d = leaf(0x0d);

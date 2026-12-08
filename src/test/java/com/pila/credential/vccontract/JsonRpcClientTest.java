@@ -42,7 +42,7 @@ class JsonRpcClientTest {
         return new JsonRpcClient("http://127.0.0.1:" + server.getAddress().getPort());
     }
 
-    @Test
+    @Test // CT-033
     void readsReceiptAndFeedsTheRegistry() {
         String root = leaf(0xbb);
         reply.set("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"status\":\"0x1\",\"logs\":[null,{\"address\":\""
@@ -53,7 +53,7 @@ class JsonRpcClientTest {
         assertTrue(seen.get().contains("eth_getTransactionReceipt") && seen.get().contains(leaf(1)));
     }
 
-    @Test
+    @Test // CT-029
     void nullResultIsTxNotFoundAndRevertedStatusIsReported() {
         reply.set("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}");
         assertThrows(VcContractException.TxNotFound.class, () -> client().getTransactionReceipt(leaf(1)));

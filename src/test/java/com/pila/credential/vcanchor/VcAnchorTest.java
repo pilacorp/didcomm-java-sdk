@@ -33,7 +33,7 @@ class VcAnchorTest {
         return VcAnchor.buildBatch(new BatchInput(ISSUER, tree, hashes));
     }
 
-    @Test
+    @Test // AN-001, AN-002
     void buildBatchGeneratesVerifiableReceipt() {
         List<String> hashes = seq(4);
         Batch b = build("app-tree-001", hashes);
@@ -46,7 +46,7 @@ class VcAnchorTest {
         assertTrue(VcAnchor.verifyReceiptLocal(r, b.root, 4));
     }
 
-    @Test
+    @Test // AN-013
     void rejectsTamperedLeaf() {
         Batch b = build("t", seq(3));
         Receipt r = b.receipt(h(2), "0xtx");
@@ -54,7 +54,7 @@ class VcAnchorTest {
         assertFalse(VcAnchor.verifyReceiptLocal(forged, b.root, 3));
     }
 
-    @Test
+    @Test // AN-003, AN-005, AN-008
     void rejectsDuplicateHashesAndBadInput() {
         assertThrows(IllegalArgumentException.class,
                 () -> build("t", List.of(h(1), h(1).substring(2).toUpperCase())));
@@ -62,10 +62,11 @@ class VcAnchorTest {
         assertThrows(IllegalArgumentException.class, () -> build("t", List.of()));
         assertThrows(IllegalArgumentException.class, () -> build("t", List.of("0x12")));
         assertThrows(IllegalArgumentException.class, () -> VcAnchor.buildBatch(new BatchInput("", "t", seq(1))));
-        assertThrows(IllegalArgumentException.class, () -> build("t", seq(2)).receipt(h(7), "0xtx"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> build("t", seq(2)).receipt(h(7), "0xtx"))
+                .getMessage().contains("not in batch"));
     }
 
-    @Test
+    @Test // AN-011
     void proofLenMatchesGeneratedProofs() {
         for (int n = 1; n <= 40; n++) {
             List<byte[]> leaves = new ArrayList<>();
@@ -75,13 +76,13 @@ class VcAnchorTest {
                 leaf[31] = (byte) (i % 256);
                 leaves.add(leaf);
             }
-            for (int idx : new int[] {0, n / 2, n - 1}) {
+            for (int idx = 0; idx < n; idx++) {
                 assertEquals(Merkle.proof(leaves, idx).size(), Merkle.proofLen(n), "n=" + n + " idx=" + idx);
             }
         }
     }
 
-    @Test
+    @Test // AN-012
     void receiptCarriesLeafCountAndVerifies() {
         Batch b = build("t", seq(3));
         Receipt r = b.receipt(h(2), "0xtx");
@@ -89,7 +90,7 @@ class VcAnchorTest {
         assertTrue(VcAnchor.verifyReceiptLocal(r, b.root, 3));
     }
 
-    @Test
+    @Test // AN-014, AN-015
     void rejectsInternalNodeAsLeaf() {
         List<String> hashes = seq(4);
         Batch b = build("app-tree-preimage", hashes);
@@ -106,7 +107,7 @@ class VcAnchorTest {
         }
     }
 
-    @Test
+    @Test // AN-016, AN-017
     void rejectsReceiptWithoutLeafCount() {
         Receipt r = new Receipt(null, null, h(1), 0, 0, h(1), List.of(), null, VcAnchor.HASH_SCHEME);
         assertThrows(IllegalArgumentException.class, () -> VcAnchor.verifyReceiptLocal(r, r.root, 0));
@@ -115,7 +116,7 @@ class VcAnchorTest {
         assertThrows(IllegalArgumentException.class, () -> VcAnchor.verifyReceiptLocal(badScheme, h(1), 1));
     }
 
-    @Test
+    @Test // AN-004
     void rejectsMoreThanMaxLeaves() {
         List<String> hashes = seq(VcAnchor.MAX_LEAVES_PER_BATCH + 1);
         assertEquals(10000, VcAnchor.MAX_LEAVES_PER_BATCH);
@@ -123,7 +124,7 @@ class VcAnchorTest {
         assertEquals(10000, build("at-cap", hashes.subList(0, 10000)).leafCount);
     }
 
-    @Test
+    @Test // AN-018, AN-019
     void rejectsReceiptFromForeignTree() {
         List<String> hashes = seq(4);
         Batch anchored = build("real", hashes);
@@ -150,7 +151,7 @@ class VcAnchorTest {
         assertTrue(VcAnchor.verifyReceiptLocal(round, b.root, 2));
     }
 
-    @Test
+    @Test // AN-009, AN-010
     void byteExactAgainstGoVectors() throws Exception {
         JsonNode vectors;
         try (InputStream in = getClass().getResourceAsStream("/vcanchor/go-vcanchor-vccontract-vectors.json")) {

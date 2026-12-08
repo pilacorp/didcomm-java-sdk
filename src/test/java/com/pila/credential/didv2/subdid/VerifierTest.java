@@ -158,7 +158,7 @@ public class VerifierTest {
         return r;
     }
 
-    @Test
+    @Test // D2-147, D2-148, D2-149
     void activeAndRevokedLeaves() throws Exception {
         Verifier v = verifier(Map.of("did", provingChain()));
         Verifier.Result res = v.verifySubDID(activeRequest("did", "did"));
@@ -190,7 +190,7 @@ public class VerifierTest {
         assertEquals(reason, res.reason);
     }
 
-    @Test
+    @Test // D2-150, D2-152, D2-153, D2-154, D2-155, D2-157, D2-158
     void everyInvalidReason() throws Exception {
         expectReason(Verifier.Reason.RESPONSE_MISMATCH, null, r -> r.proof.did = ROW2);
         expectReason(Verifier.Reason.ID_MISMATCH, null, r -> r.document.setController(ROOT_R2));
@@ -209,7 +209,7 @@ public class VerifierTest {
                 provingChain(writerLog("0x0000000000000000000000000000000000000bad", treeAnchor(ROOT))), null);
     }
 
-    @Test
+    @Test // D2-160
     void onlyTheNamedChainIsRead() throws Exception {
         FakeChain down = new FakeChain();
         down.down = true;
@@ -222,7 +222,7 @@ public class VerifierTest {
         assertEquals("trace", res.chain);
     }
 
-    @Test
+    @Test // D2-161
     void nodeOnAnotherChainId() {
         FakeChain node = provingChain();
         node.chainId = 705;
@@ -238,35 +238,64 @@ public class VerifierTest {
         assertEquals(SubDIDException.Kind.NOT_ANCHORED, e.kind());
     }
 
-    @Test
+    @Test // D2-159
     void lastEntryForTheTreeWins() throws Exception {
         FakeChain node = provingChain(writerLog(REGISTRY, treeAnchor(LEAF0)),
                 writerLog(REGISTRY, treeAnchor(LEAF2), treeAnchor(ROOT)));
         assertEquals(Verifier.Status.ACTIVE, verifier(Map.of("did", node)).verifySubDID(activeRequest("did", "did")).status);
     }
 
-    @Test
+    @Test // D2-145, D2-146
     void constructionAndRequestValidation() {
         FakeChain c = provingChain();
-        assertThrows(IllegalArgumentException.class, () -> new Verifier());
-        assertThrows(IllegalArgumentException.class, () -> new Verifier(new Verifier.Chain("", 704, REGISTRY, c)));
-        assertThrows(IllegalArgumentException.class, () -> new Verifier(new Verifier.Chain("did", 0, REGISTRY, c)));
-        assertThrows(IllegalArgumentException.class,
-                () -> new Verifier(new Verifier.Chain("did", 704, "0x" + "00".repeat(20), c)));
-        assertThrows(IllegalArgumentException.class, () -> new Verifier(new Verifier.Chain("did", 704, REGISTRY, null)));
-        assertThrows(IllegalArgumentException.class, () -> new Verifier(new Verifier.Chain("did", 704, REGISTRY, c),
-                new Verifier.Chain("did", 704, REGISTRY, c)));
+        c.down = true; // any network call at construction or on a bad request would surface
+        refusedConfig("at least one chain");
+        refusedConfig("chain code is empty", new Verifier.Chain("", 704, REGISTRY, c));
+        refusedConfig("must be positive", new Verifier.Chain("did", 0, REGISTRY, c));
+        refusedConfig("must be positive", new Verifier.Chain("did", -1, REGISTRY, c));
+        refusedConfig("registry address is zero", new Verifier.Chain("did", 704, "0x" + "00".repeat(20), c));
+        refusedConfig("client is nil", new Verifier.Chain("did", 704, REGISTRY, null));
+        refusedConfig("configured twice", new Verifier.Chain("did", 704, REGISTRY, c),
+                new Verifier.Chain("did", 704, REGISTRY, c));
         Verifier v = verifier(Map.of("did", c));
         Verifier.VerifyRequest r = new Verifier.VerifyRequest();
         r.subDID = ROW1;
         r.chain = "did";
-        assertThrows(SubDIDException.class, () -> v.verifySubDID(r)); // proof is nil
+        refusedRequest("proof is nil", v, r);
         r.proof = proofFor(ROW1, 0, "activated", "did");
         r.subDID = "not a did";
-        assertThrows(SubDIDException.class, () -> v.verifySubDID(r));
+        refusedRequest("subdid: Sub-DID:", v, r);
         r.subDID = ROW1;
         r.chain = "other";
-        assertThrows(SubDIDException.class, () -> v.verifySubDID(r));
+        refusedRequest("is not configured", v, r);
+    }
+
+    private static void refusedConfig(String reason, Verifier.Chain... chains) {
+        String message = assertThrows(IllegalArgumentException.class, () -> new Verifier(chains)).getMessage();
+        assertTrue(message.contains(reason), message);
+    }
+
+    private static void refusedRequest(String reason, Verifier v, Verifier.VerifyRequest r) {
+        SubDIDException e = assertThrows(SubDIDException.class, () -> v.verifySubDID(r));
+        assertEquals(SubDIDException.Kind.INVALID_REQUEST, e.kind());
+        assertTrue(e.getMessage().contains(reason), e.getMessage());
+    }
+
+    @Test // D2-146: "chains":[null] decodes to an entry naming no chain
+    void nullChainEntryIsNotAnchored() throws Exception {
+        Verifier.VerifyRequest req = activeRequest("did");
+        req.proof.chains = java.util.Collections.singletonList(null);
+        SubDIDException e = assertThrows(SubDIDException.class,
+                () -> verifier(Map.of("did", provingChain())).verifySubDID(req));
+        assertEquals(SubDIDException.Kind.NOT_ANCHORED, e.kind());
+    }
+
+    @Test // D2-154: a wrong path is refused before the node is asked anything
+    void wrongPathIsRefusedBeforeAnyRpc() throws Exception {
+        FakeChain down = new FakeChain();
+        down.down = true;
+        expectReason(Verifier.Reason.PROOF_MISMATCH, down,
+                r -> r.proof.chains.get(0).path = new ArrayList<>(PATHS.get(1)));
     }
 
     @Test // D2-151, D2-156, D2-162, D2-163, D2-107
@@ -315,12 +344,17 @@ public class VerifierTest {
         assertEquals(SubDIDException.Kind.NOT_ANCHORED, e.kind());
     }
 
-    @Test
+    @Test // D2-144
     void proofResponseParsesTheApiJson() throws Exception {
         ProofResponse p = ProofResponse.fromJson("{\"did\":\"" + ROW1 + "\",\"root_did\":\"" + ROOT_R1
                 + "\",\"tree_index\":\"" + TREE_INDEX + "\",\"chains\":[{\"chain\":\"did\",\"tx_hash\":\"" + ANCHOR_TX
                 + "\",\"root\":\"" + ROOT + "\",\"path\":[\"" + PATH2 + "\"],\"status\":\"activated\",\"extra\":1}]}");
+        assertEquals(ROW1, p.did);
         assertEquals(ROOT_R1, p.rootDid);
+        assertEquals(TREE_INDEX, p.treeIndex);
+        assertEquals("did", p.chains.get(0).chain);
+        assertEquals(ANCHOR_TX, p.chains.get(0).txHash);
+        assertEquals(ROOT, p.chains.get(0).root);
         assertEquals("activated", p.chains.get(0).status);
         assertEquals(List.of(PATH2), p.chains.get(0).path);
         assertEquals(Config.DEFAULT_DID_SMC_ADDRESS, REGISTRY);

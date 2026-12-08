@@ -42,7 +42,7 @@ public class DidV2VectorsTest {
         return leaves;
     }
 
-    @Test
+    @Test // D2-138 (odd node promoted unchanged)
     void merkleRootVectors() throws Exception {
         assertEquals("0x0101010101010101010101010101010101010101010101010101010101010101",
                 Hex.encode0x(Merkle.merkleRoot(fixtureLeaves(1))));
@@ -102,7 +102,7 @@ public class DidV2VectorsTest {
         assertEquals(CREATE_HASH, Documents.hashDIDDocument(doc));
     }
 
-    @Test
+    @Test // D2-104
     void writerTopicAndHasRoleSelector() {
         assertEquals("0x39edf358809bd8ab55bfce6add00fc1843a5c6e38ca5257fe7fb98b8bb145469",
                 Contract.WRITER_ANCHOR_TOPIC0);

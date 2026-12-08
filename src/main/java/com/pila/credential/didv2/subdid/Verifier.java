@@ -195,7 +195,7 @@ public final class Verifier {
     private static ProofResponse.ChainProof chainEntry(ProofResponse proof, String code) throws SubDIDException {
         if (proof.chains != null) {
             for (ProofResponse.ChainProof e : proof.chains) {
-                if (code.equals(e.chain)) {
+                if (e != null && code.equals(e.chain)) {
                     return e;
                 }
             }

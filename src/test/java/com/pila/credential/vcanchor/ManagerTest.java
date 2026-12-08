@@ -8,7 +8,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class ManagerTest {
-    @Test
+    @Test // AN-022
     void persistsBatchAndGeneratesReceiptFromStore() {
         Manager m = new Manager(new InMemoryStore());
         List<String> hashes = seq(3);
@@ -20,7 +20,7 @@ class ManagerTest {
         assertTrue(VcAnchor.verifyReceiptLocal(r, b.root, 3));
     }
 
-    @Test
+    @Test // AN-025, AN-027
     void storeRejectsSameTreeWithDifferentDigestButAcceptsRetry() {
         InMemoryStore store = new InMemoryStore();
         StoredBatch first = build("t", seq(1)).toStored();
@@ -30,7 +30,7 @@ class ManagerTest {
         assertThrows(VcAnchorException.BatchConflict.class, () -> store.saveBatch(second));
     }
 
-    @Test
+    @Test // AN-026
     void storeContractRoundTrip() {
         InMemoryStore store = new InMemoryStore();
         Batch b = build("t", seq(2));
@@ -44,18 +44,19 @@ class ManagerTest {
         assertThrows(VcAnchorException.BatchNotFound.class, () -> store.markAnchored(ISSUER, "nope", "0xtx"));
     }
 
-    @Test
+    @Test // AN-023, AN-024
     void generateReceiptRequiresMarkAnchored() {
         Manager m = new Manager(new InMemoryStore());
         List<String> hashes = seq(2);
         m.createBatch(new BatchInput(ISSUER, "unanchored", hashes));
-        assertThrows(IllegalStateException.class, () -> m.generateReceipt(ISSUER, "unanchored", hashes.get(0)));
+        assertTrue(assertThrows(IllegalStateException.class,
+                () -> m.generateReceipt(ISSUER, "unanchored", hashes.get(0))).getMessage().contains("not anchored"));
         assertThrows(IllegalArgumentException.class, () -> m.markAnchored(ISSUER, "unanchored", ""));
         m.markAnchored(ISSUER, "unanchored", "0xtx");
         assertEquals("0xtx", m.generateReceipt(ISSUER, "unanchored", hashes.get(0)).txHash);
     }
 
-    @Test
+    @Test // AN-030, AN-031
     void markAnchoredOnUnknownBatchAndNullStoreMiss() {
         assertThrows(VcAnchorException.BatchNotFound.class,
                 () -> new Manager(new InMemoryStore()).markAnchored(ISSUER, "x", "0xtx"));

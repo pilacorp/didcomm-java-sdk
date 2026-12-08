@@ -20,28 +20,28 @@ class RegistryLogsTest {
         return r.isRootAnchored(TX, ISSUER, root);
     }
 
-    @Test
+    @Test // CT-019
     void readsEveryEventShape() {
         for (Shape s : everyShape(REGISTRY, ISSUER, WANT)) {
             assertTrue(anchored(registry(stub(ok(s.log()))), WANT), s.name());
         }
     }
 
-    @Test
+    @Test // CT-020
     void rejectsARootNotInTheLogs() {
         for (Shape s : everyShape(REGISTRY, ISSUER, WANT)) {
             assertFalse(anchored(registry(stub(ok(s.log()))), leaf(0xcc)), s.name());
         }
     }
 
-    @Test
+    @Test // CT-021
     void rejectsAnotherIssuersRoot() {
         for (Shape s : everyShape(REGISTRY, OTHER, WANT)) {
             assertFalse(anchored(registry(stub(ok(s.log()))), WANT), s.name());
         }
     }
 
-    @Test
+    @Test // CT-022
     void rejectsForeignEmitter() {
         for (Shape s : everyShape(ATTACKER, ISSUER, WANT)) {
             assertFalse(anchored(registry(stub(ok(s.log()))), WANT), s.name());
@@ -54,13 +54,13 @@ class RegistryLogsTest {
         assertTrue(anchored(registry(stub(ok(l))), WANT));
     }
 
-    @Test
+    @Test // CT-023
     void trustsEveryConfiguredContract() {
         CredentialRegistry r = registry(stub(ok(legacyBatchLog(LEGACY, List.of(ISSUER), List.of(WANT)))), LEGACY);
         assertTrue(anchored(r, WANT));
     }
 
-    @Test
+    @Test // CT-024
     void readsMixedLogsInOneReceipt() {
         CredentialRegistry r = registry(stub(ok(
                 legacyBatchLog(LEGACY, List.of(OTHER), List.of(leaf(1))),
@@ -68,21 +68,21 @@ class RegistryLogsTest {
         assertTrue(anchored(r, WANT));
     }
 
-    @Test
+    @Test // CT-025
     void pinsEmitter() {
         CredentialRegistry r = registry(stub(ok(legacyBatchLog(LEGACY, List.of(ISSUER), List.of(WANT)))), LEGACY);
         assertTrue(r.isRootAnchoredAtContract(TX, ISSUER, WANT, LEGACY));
         assertFalse(r.isRootAnchoredAtContract(TX, ISSUER, WANT, REGISTRY));
     }
 
-    @Test
+    @Test // CT-026
     void rejectsUntrustedPin() {
         CredentialRegistry r = registry(stub(ok(batchLog(REGISTRY, List.of(ISSUER), List.of(WANT)))));
         assertThrows(VcContractException.UntrustedContract.class,
                 () -> r.isRootAnchoredAtContract(TX, ISSUER, WANT, ATTACKER));
     }
 
-    @Test
+    @Test // CT-027, CT-028
     void topiclessAndTruncatedLogs() {
         assertFalse(anchored(registry(stub(ok(new Log(REGISTRY, List.of(), "0x")))), WANT));
         for (String ev : List.of("TreeRootAnchored", "IssuerRootsAnchored", "TreeUpdated")) {
@@ -94,7 +94,7 @@ class RegistryLogsTest {
         assertFalse(anchored(registry(stub(ok(shortTopic))), WANT));
     }
 
-    @Test
+    @Test // CT-029, CT-031
     void receiptOutcomes() {
         assertThrows(VcContractException.TxNotFound.class,
                 () -> anchored(registry(failing(new VcContractException.TxNotFound())), WANT));
@@ -107,12 +107,12 @@ class RegistryLogsTest {
         assertThrows(IllegalStateException.class, () -> anchored(registry(failing(new IllegalStateException("rpc"))), WANT));
     }
 
-    @Test
+    @Test // CT-030
     void withoutAReceiptSource() {
         assertThrows(IllegalStateException.class, () -> anchored(new CredentialRegistry(null, null, ""), WANT));
     }
 
-    @Test
+    @Test // CT-032
     void rejectsABatchLogWithMismatchedArrays() {
         Log current = new Log(REGISTRY, List.of(topic("BatchRootsAnchored")),
                 encode(words(List.of(ISSUER, OTHER)), List.of(WANT)));
@@ -124,7 +124,7 @@ class RegistryLogsTest {
         assertFalse(anchored(registry(stub(ok(new Log(REGISTRY, List.of(topic("BatchRootsAnchored")), "0x1234")))), WANT));
     }
 
-    @Test
+    @Test // CT-045
     void getAnchoredRootStillServesLegacyAnchorings() {
         CredentialRegistry r = registry(stub(ok(
                 legacyBatchLog(REGISTRY, List.of(OTHER, ISSUER), List.of(leaf(1), WANT)))));
@@ -132,7 +132,7 @@ class RegistryLogsTest {
         assertThrows(VcContractException.RootNotAnchored.class, () -> r.getAnchoredRoot(TX, ISSUER, 99));
     }
 
-    @Test
+    @Test // CT-046
     void getAnchoredRootFindsNothingInCurrentEvents() {
         for (Log l : List.of(singleLog(REGISTRY, ISSUER, WANT), batchLog(REGISTRY, List.of(ISSUER), List.of(WANT)),
                 issuerBatchLog(REGISTRY, ISSUER, List.of(WANT)))) {
@@ -143,7 +143,7 @@ class RegistryLogsTest {
                 () -> registry(stub(new TxReceipt(0, List.of()))).getAnchoredRoot(TX, ISSUER, 7));
     }
 
-    @Test
+    @Test // CT-033, CT-047
     void skipsNilLogs() {
         TxReceipt withNull = new TxReceipt(1, Arrays.asList((Log) null));
         assertFalse(anchored(registry(stub(withNull)), WANT));
@@ -151,7 +151,7 @@ class RegistryLogsTest {
                 () -> registry(stub(withNull)).getAnchoredRoot(TX, ISSUER, 7));
     }
 
-    @Test
+    @Test // CT-034, CT-035
     void emptyRootIsAVerdictAndSkipsTheReceiptLookup() {
         assertFalse(anchored(registry(stub(ok())), ZERO32));
         assertFalse(anchored(registry(failing(new IllegalStateException("receipt source must not be called"))), ZERO32));

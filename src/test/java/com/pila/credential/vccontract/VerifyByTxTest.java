@@ -33,7 +33,7 @@ class VerifyByTxTest {
         return registry(stub(receipt), alsoTrust).verifyVCHashByTx(req(mutate));
     }
 
-    @Test
+    @Test // CT-037, CT-038, CT-039
     void verdicts() {
         assertTrue(verify(anchoring(REGISTRY), r -> { }));
         assertFalse(verify(anchoring(REGISTRY), r -> r.proof = List.of(leaf(0xee))), "proof folds elsewhere");
@@ -42,19 +42,19 @@ class VerifyByTxTest {
         assertFalse(verify(new TxReceipt(0, List.of()), r -> { }), "reverted is a verdict, not a failure");
     }
 
-    @Test
+    @Test // CT-040
     void unminedIsAFailureNotAVerdict() {
         assertThrows(VcContractException.TxNotFound.class,
                 () -> registry(failing(new VcContractException.TxNotFound())).verifyVCHashByTx(req(r -> { })));
     }
 
-    @Test
+    @Test // CT-041
     void previousContractsAnchoringsKeepVerifying() {
         assertTrue(verify(ok(legacySingleLog(LEGACY, ISSUER, ROOT)), r -> { }, LEGACY));
         assertTrue(verify(ok(legacyBatchLog(LEGACY, List.of(OTHER, ISSUER), List.of(leaf(1), ROOT))), r -> { }, LEGACY));
     }
 
-    @Test
+    @Test // CT-042
     void pinning() {
         assertTrue(verify(anchoring(LEGACY), r -> r.contractAddress = LEGACY, LEGACY));
         assertFalse(verify(anchoring(REGISTRY), r -> r.contractAddress = LEGACY, LEGACY));
@@ -62,7 +62,7 @@ class VerifyByTxTest {
                 () -> verify(anchoring(REGISTRY), r -> r.contractAddress = ATTACKER));
     }
 
-    @Test
+    @Test // CT-012, CT-043
     void malformedRequestsAreErrors() {
         assertThrows(IllegalArgumentException.class, () -> verify(anchoring(REGISTRY), r -> r.issuerAddress = "not-an-address"));
         assertThrows(IllegalArgumentException.class, () -> verify(anchoring(REGISTRY), r -> r.txHash = ""));
@@ -71,7 +71,7 @@ class VerifyByTxTest {
         assertThrows(IllegalArgumentException.class, () -> verify(anchoring(REGISTRY), r -> r.leaf = "0x" + "zz".repeat(32)));
     }
 
-    @Test
+    @Test // CT-044
     void treeIndexIsIgnored() {
         assertTrue(verify(anchoring(REGISTRY), r -> r.treeIndex = 12345));
     }

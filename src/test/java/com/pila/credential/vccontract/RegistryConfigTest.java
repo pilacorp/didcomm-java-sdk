@@ -11,22 +11,23 @@ import org.junit.jupiter.api.Test;
 class RegistryConfigTest {
     static final String ZERO = "0x0000000000000000000000000000000000000000";
 
-    @Test
+    @Test // CT-002
     void acceptsNoContractAddressAndTrustsAlsoTrust() {
         CredentialRegistry r = new CredentialRegistry(null, null, "", REGISTRY, LEGACY);
         assertTrue(r.trusts(REGISTRY));
         assertTrue(r.trusts(LEGACY));
         assertFalse(r.trusts(ATTACKER));
+        assertThrows(VcContractException.NoContractAddress.class, () -> r.hasTree(ISSUER, 1)); // nothing bound
     }
 
-    @Test
+    @Test // CT-003
     void noContractAddressStillReadsLogs() {
         CredentialRegistry r = new CredentialRegistry(stub(ok(batchLog(REGISTRY, List.of(ISSUER), List.of(leaf(0xbb))))),
                 null, "", REGISTRY);
         assertTrue(r.isRootAnchored(leaf(1), ISSUER, leaf(0xbb)));
     }
 
-    @Test
+    @Test // CT-004
     void viewFunctionsReportTheMissingContractAddress() {
         CredentialRegistry r = new CredentialRegistry(null, null, "", REGISTRY);
         VerifyRequest req = new VerifyRequest();
@@ -38,7 +39,7 @@ class RegistryConfigTest {
         assertThrows(VcContractException.NoContractAddress.class, () -> r.hasTree(ISSUER, 1));
     }
 
-    @Test
+    @Test // CT-005, CT-006, CT-007
     void emptyTrustedSetBelievesEveryEmitter() {
         String forged = leaf(0xf0);
         CredentialRegistry open = new CredentialRegistry(stub(ok(singleLog(ATTACKER, ISSUER, forged))), null, "");
@@ -48,7 +49,7 @@ class RegistryConfigTest {
         assertFalse(pinned.isRootAnchored(leaf(1), ISSUER, forged));
     }
 
-    @Test
+    @Test // CT-008
     void refusesTheZeroAddress() {
         assertThrows(IllegalArgumentException.class, () -> new CredentialRegistry(null, null, ZERO));
         assertThrows(IllegalArgumentException.class, () -> new CredentialRegistry(null, null, ZERO, REGISTRY));
@@ -56,7 +57,7 @@ class RegistryConfigTest {
         assertThrows(IllegalArgumentException.class, () -> new CredentialRegistry(null, null, REGISTRY, LEGACY, ZERO));
     }
 
-    @Test
+    @Test // CT-009
     void refusesAMalformedAddressNamingTheEntry() {
         assertThrows(IllegalArgumentException.class, () -> new CredentialRegistry(null, null, "0xnope"));
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
@@ -64,7 +65,7 @@ class RegistryConfigTest {
         assertTrue(e.getMessage().contains("index 1"), e.getMessage());
     }
 
-    @Test
+    @Test // CT-001
     void connectRequiresRpcUrl() {
         assertThrows(IllegalArgumentException.class, () -> CredentialRegistry.connect("", REGISTRY));
     }

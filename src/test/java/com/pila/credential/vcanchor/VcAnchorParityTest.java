@@ -66,6 +66,26 @@ class VcAnchorParityTest {
         }
     }
 
+    @Test // AN-033: only issuer, tree id, root, count, scheme and digest decide
+    void sameBatchContentComparesSixFields() {
+        StoredBatch a = build("t", seq(2)).toStored();
+        StoredBatch same = a.copy();
+        same.orderedVcHashes.clear();
+        same.txHash = "0xtx";
+        same.status = "anchored";
+        same.createdAtUnix = same.anchoredAtUnix = same.lastModifiedUnix = 7;
+        assertTrue(VcAnchor.sameBatchContent(a, same));
+        List<Consumer<StoredBatch>> edits = List.of(s -> s.issuerDid = "x", s -> s.externalTreeId = "x",
+                s -> s.root = h(9), s -> s.leafCount = 9, s -> s.hashScheme = "x", s -> s.leavesDigest = h(9));
+        for (Consumer<StoredBatch> edit : edits) {
+            StoredBatch other = a.copy();
+            edit.accept(other);
+            assertFalse(VcAnchor.sameBatchContent(a, other));
+        }
+        // Go zero values compare equal
+        assertTrue(VcAnchor.sameBatchContent(new StoredBatch(), new StoredBatch()));
+    }
+
     @Test // AN-A02, AN-A05: unknown JSON members are ignored, as by Go
     void wireFormatsIgnoreUnknownMembers() throws Exception {
         ObjectMapper m = new ObjectMapper();

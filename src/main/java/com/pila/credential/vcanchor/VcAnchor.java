@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /** Batch building and local receipt verification (Go vcanchor/batch.go, verify.go). */
 public final class VcAnchor {
@@ -84,8 +85,8 @@ public final class VcAnchor {
 
     /** True when a retry of the same batch; false is a genuine collision (Store throws BatchConflict). */
     public static boolean sameBatchContent(StoredBatch a, StoredBatch b) {
-        return a.issuerDid.equals(b.issuerDid) && a.externalTreeId.equals(b.externalTreeId)
-                && a.root.equals(b.root) && a.leafCount == b.leafCount && a.hashScheme.equals(b.hashScheme)
-                && a.leavesDigest.equals(b.leavesDigest);
+        return Objects.equals(a.issuerDid, b.issuerDid) && Objects.equals(a.externalTreeId, b.externalTreeId)
+                && Objects.equals(a.root, b.root) && a.leafCount == b.leafCount
+                && Objects.equals(a.hashScheme, b.hashScheme) && Objects.equals(a.leavesDigest, b.leavesDigest);
     }
 }
