@@ -144,4 +144,45 @@ class PinnedHttpTest {
         assertNull(BoundedHttp.resolveLocation(base, ""));
         assertNull(BoundedHttp.resolveLocation(base, "  "));
     }
+
+    // DI-196: the context loader's default path never consults a proxy
+    @Test
+    void ignoresTheConfiguredHttpProxy() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger proxied = new java.util.concurrent.atomic.AtomicInteger();
+        HttpServer proxy = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        proxy.createContext("/", x -> {
+            proxied.incrementAndGet();
+            x.sendResponseHeaders(502, -1);
+            x.close();
+        });
+        HttpServer target = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        target.createContext("/", x -> {
+            x.sendResponseHeaders(204, -1);
+            x.close();
+        });
+        proxy.start();
+        target.start();
+        String[] keys = {"http.proxyHost", "http.proxyPort", "http.nonProxyHosts"};
+        String[] old = java.util.Arrays.stream(keys).map(System::getProperty).toArray(String[]::new);
+        try {
+            System.setProperty(keys[0], "127.0.0.1");
+            System.setProperty(keys[1], String.valueOf(proxy.getAddress().getPort()));
+            System.setProperty(keys[2], "");
+            URI uri = URI.create("http://127.0.0.1:" + target.getAddress().getPort() + "/c");
+            var reply = PinnedHttp.open(uri, Map.of(), System.nanoTime() + 5_000_000_000L, a -> true);
+            assertEquals(204, reply.status());
+            reply.body().close();
+            assertEquals(0, proxied.get());
+        } finally {
+            for (int i = 0; i < keys.length; i++) {
+                if (old[i] == null) {
+                    System.clearProperty(keys[i]);
+                } else {
+                    System.setProperty(keys[i], old[i]);
+                }
+            }
+            proxy.stop(0);
+            target.stop(0);
+        }
+    }
 }

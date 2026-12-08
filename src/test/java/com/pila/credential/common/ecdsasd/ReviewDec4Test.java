@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 
 class ReviewDec4Test {
+    // DI-225, DI-226
     /** Go VerifyECDSA: a secp256k1 issuer's 65-byte R||S||V base signature is accepted, the recovery byte dropped. */
     @Test
     void sixtyFiveByteBaseSignatureIsAccepted() throws Exception {
@@ -30,6 +31,15 @@ class ReviewDec4Test {
         assertTrue(Crypto.verifyEcdsaSd(pub, digest, sig65));
         assertTrue(Crypto.verifyEcdsaSd(pub, digest, java.util.Arrays.copyOf(sig65, 64)));
         assertFalse(Crypto.verifyEcdsaRaw(pub, digest, sig65)); // the plain verifier stays exact
+        assertFalse(Crypto.verifyP256(pub, digest, sig65)); // so does VerifyP256: 64 bytes only
+        var rsa = java.security.KeyPairGenerator.getInstance("RSA");
+        rsa.initialize(2048);
+        var rsaPub = (java.security.interfaces.RSAPublicKey) rsa.generateKeyPair().getPublic();
+        var unknown = org.junit.jupiter.api.Assertions.assertThrows(Exception.class,
+                () -> Crypto.verifyRsaJws("HS256", rsaPub, digest, new byte[256]));
+        assertTrue(unknown.getMessage().contains("HS256"), unknown.getMessage());
+        org.junit.jupiter.api.Assertions.assertThrows(Exception.class,
+                () -> Crypto.verifyRsaJws("RS256", null, digest, new byte[256]));
         assertFalse(Crypto.verifyEcdsaSd(pub, digest, java.util.Arrays.copyOf(sig65, 66)));
         sig65[3] ^= 1;
         assertFalse(Crypto.verifyEcdsaSd(pub, digest, sig65));

@@ -60,7 +60,7 @@ public final class LocalContextDocumentLoader implements DocumentLoader {
     public Document loadDocument(URI url, DocumentLoaderOptions options) throws JsonLdError {
         Objects.requireNonNull(url, "url must not be null");
         byte[] local = localBytes(url);
-        if (local != null) return documentOf(url, local);
+        if (local != null) return bundled(local);
         return fallback.loadDocument(url, options);
     }
 
@@ -100,6 +100,17 @@ public final class LocalContextDocumentLoader implements DocumentLoader {
         } catch (IOException | RuntimeException e) {
             throw new JsonLdError(JsonLdErrorCode.LOADING_DOCUMENT_FAILED, "bundled v2 context: " + e.getMessage());
         }
+    }
+
+    private static final URI BUNDLED_BASE = URI.create("https://www.w3.org/ns/credentials/v2");
+
+    /**
+     * A bundled context. Titanium counts a context's URL as part of each term definition, so v2 followed by
+     * data-integrity/v2 reads as redefining the protected {@code DataIntegrityProof}; json-gold (Go) does not.
+     * The bundled files hold no relative IRI, so they all share one base.
+     */
+    static Document bundled(byte[] data) throws JsonLdError {
+        return documentOf(BUNDLED_BASE, data);
     }
 
     static Document documentOf(URI url, byte[] data) throws JsonLdError {

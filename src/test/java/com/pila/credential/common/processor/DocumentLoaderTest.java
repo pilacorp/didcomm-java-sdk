@@ -40,6 +40,7 @@ class DocumentLoaderTest {
         assertTrue(JsonLdLimitException.has(e, kind), "expected " + kind + ", got " + e);
     }
 
+    // DI-206
     @Test
     void concurrentCustomContexts() throws Exception {
         try (Server srv = new Server(ex -> writeContext(ex, "term")).useTestClient()) {
@@ -66,6 +67,7 @@ class DocumentLoaderTest {
         }
     }
 
+    // DI-206
     @Test
     void slowFetchBlocksNothingElse() throws Exception {
         CountDownLatch release = new CountDownLatch(1);
@@ -100,6 +102,7 @@ class DocumentLoaderTest {
         }
     }
 
+    // DI-204
     @Test
     void cachesAFetchOnce() throws Exception {
         AtomicInteger hits = new AtomicInteger();
@@ -112,6 +115,7 @@ class DocumentLoaderTest {
         }
     }
 
+    // DI-205
     @Test
     void cacheIsBounded() throws Exception {
         try (Server srv = new Server(ex -> writeContext(ex, "term"))) {
@@ -124,6 +128,7 @@ class DocumentLoaderTest {
         }
     }
 
+    // DI-204
     /** The cache holds the fetched bytes, not a decoded tree. */
     @Test
     void cacheHoldsBytes() throws Exception {
@@ -136,6 +141,7 @@ class DocumentLoaderTest {
         }
     }
 
+    // DI-194, DI-197
     @Test
     void defaultClientRefusesLoopback() throws Exception {
         AtomicInteger hits = new AtomicInteger();
@@ -164,6 +170,7 @@ class DocumentLoaderTest {
         }
     }
 
+    // DI-195
     @Test
     void isPublicAddr() throws Exception {
         Map<String, Boolean> cases = new java.util.LinkedHashMap<>();
@@ -184,6 +191,7 @@ class DocumentLoaderTest {
         cases.put("::", false);
         cases.put("::1", false);
         cases.put("fe80::1", false);
+        cases.put("fe80::1%1", false); // zone id
         cases.put("fc00::1", false);
         cases.put("fd00:ec2::254", false); // AWS metadata over IPv6
         cases.put("ff02::1", false);
@@ -200,6 +208,7 @@ class DocumentLoaderTest {
         assertEquals(Kind.ADDRESS, e.kind());
     }
 
+    // DI-192, DI-193
     @Test
     void refusesOtherSchemes() throws Exception {
         java.nio.file.Path file = java.nio.file.Files.createTempFile("context", ".json");
@@ -220,6 +229,7 @@ class DocumentLoaderTest {
         }
     }
 
+    // DI-201
     @Test
     void refusesOversizedResponse() throws Exception {
         try (Server srv = new Server(ex -> {
@@ -232,6 +242,7 @@ class DocumentLoaderTest {
         }
     }
 
+    // DI-202
     @Test
     void timesOut() throws Exception {
         CountDownLatch release = new CountDownLatch(1);
@@ -260,6 +271,7 @@ class DocumentLoaderTest {
         return false;
     }
 
+    // DI-203
     /** The library-style recursion on rel=alternate runs past a client's redirect limit; the loader counts every hop. */
     @Test
     void boundsAlternateChain() throws Exception {
@@ -273,6 +285,7 @@ class DocumentLoaderTest {
         }
     }
 
+    // DI-207
     /** A context that names itself must end in an error, not a stack overflow. */
     @Test
     void contextIncludingItself() throws Exception {
@@ -285,6 +298,7 @@ class DocumentLoaderTest {
         }
     }
 
+    // DI-191, DI-208
     @Test
     void budgetStopsAtDeadline() throws Exception {
         ContextBudget budget = new ContextBudget();
@@ -294,6 +308,7 @@ class DocumentLoaderTest {
         assertNotNull(budget.loadDocument(URI.create("https://www.w3.org/ns/credentials/v2"), null), "a bundled context needs no budget");
     }
 
+    // DI-199, DI-200
     @Test
     void customContextLoadsThroughHookOnly() throws Exception {
         AtomicInteger hits = new AtomicInteger();
@@ -326,6 +341,7 @@ class DocumentLoaderTest {
         }
     }
 
+    // DI-197
     /** A log wants the cause and a caller must not see it: the text stays one, the chain holds what went wrong. */
     @Test
     void causeIsOnTheChainOnly() throws Exception {
@@ -345,6 +361,7 @@ class DocumentLoaderTest {
         }
     }
 
+    // DI-198
     /** A caller tells the failures apart through the library's wrapping. */
     @Test
     void contextErrorsAreReachable() throws Exception {
@@ -382,6 +399,7 @@ class DocumentLoaderTest {
         }
     }
 
+    // DI-209
     /** One operation may parse MAX_CONTEXT_BYTES_PER_OPERATION and no more. Bundled contexts count. */
     @Test
     void budgetBytesPerOperation() throws Exception {
@@ -406,6 +424,7 @@ class DocumentLoaderTest {
         }
     }
 
+    // DI-208
     @Test
     void loadCountIsBounded() throws Exception {
         try (Server srv = new Server(ex -> writeContext(ex, "term")).useTestClient()) {
@@ -416,6 +435,7 @@ class DocumentLoaderTest {
         }
     }
 
+    // DI-193
     @Test
     void unparsableAlternateIsRefused() throws Exception {
         try (Server srv = new Server(ex -> {
@@ -427,6 +447,7 @@ class DocumentLoaderTest {
         }
     }
 
+    // DI-178
     /** Runtime failures from the JSON-LD library become clean errors on every entry point. */
     @Test
     void malformedContextIsACleanError() {
@@ -435,6 +456,7 @@ class DocumentLoaderTest {
         termEntries().forEach((fn, entry) -> assertThrows(Exception.class, () -> entry.run(doc), fn));
     }
 
+    // DI-178
     @Test
     void guardTurnsRuntimeFailuresIntoErrors() {
         Exception e = assertThrows(Exception.class, () -> JsonLdLimits.guard("op", () -> {

@@ -63,6 +63,7 @@ public class VcProofCasesTest {
 
     // ---- JSON-LD signing ----
 
+    // DI-100
     // VC-097, VC-098, VC-099, VC-100, VC-101, VC-102, VC-103, VC-104, VC-108, VC-109, VC-110
     @Test
     void suiteFollowsTheKey() throws Exception {
@@ -118,6 +119,7 @@ public class VcProofCasesTest {
         assertEquals(defined, json(kept).get("@context"));
     }
 
+    // DI-088
     // VC-105, VC-106, VC-107, VC-111, VC-112, VC-113, VC-114, VC-236
     @Test
     void signingFailuresLeaveTheDocumentAlone() throws Exception {
@@ -247,6 +249,7 @@ public class VcProofCasesTest {
         c.addCustomProof(p);
     }
 
+    // DI-035
     // VC-127, VC-128, VC-129, VC-130, VC-131, VC-132, VC-133
     @Test
     void proofSetsAndRsa() throws Exception {
@@ -871,6 +874,7 @@ public class VcProofCasesTest {
         return sd;
     }
 
+    // DI-122, DI-123, DI-129, DI-133, DI-136
     // VC-225, VC-226, VC-227, VC-229, VC-230, VC-231, VC-234, VC-235, VC-238
     @Test
     void ecdsaSd() throws Exception {
@@ -901,6 +905,7 @@ public class VcProofCasesTest {
         refused("unsupported key kind", () -> base(SECP, secp()));
     }
 
+    // DI-133
     // VC-228: secp256k1 base proofs made elsewhere are still derived and verified
     @Test
     void ecdsaSdSecpBaseProof() throws Exception {
@@ -928,6 +933,7 @@ public class VcProofCasesTest {
         assertEquals(List.of("/  "), ECDSASDCredential.dotPathsToPointers(List.of("  ")));
     }
 
+    // DI-128
     // VC-237
     @Test
     void derivedCredentialInPresentation() throws Exception {

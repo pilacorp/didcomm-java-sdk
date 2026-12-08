@@ -97,6 +97,7 @@ class W3cEcdsaSdConformanceTest {
                 issuerPub));
     }
 
+    // DI-121, DI-139
     @Test
     void phase2_selectJsonLd() throws Exception {
         Map<String, Object> cred = loadCred();
@@ -111,6 +112,7 @@ class W3cEcdsaSdConformanceTest {
         assertEquals(want, got);
     }
 
+    // DI-130
     @Test
     void phase8_verifyDerived() throws Exception {
         Map<String, Object> cred = loadCred();

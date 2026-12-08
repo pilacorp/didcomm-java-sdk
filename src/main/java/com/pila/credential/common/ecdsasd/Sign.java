@@ -20,22 +20,33 @@ final class Sign {
 
     static String createBaseProof(Map<String, Object> document, Map<String, Object> proofConfig,
             List<String> mandatoryPointers, SignerProvider issuerSigner, PublicKey issuerPub) throws Exception {
-        byte[] proofHash = Hashes.hashProofConfig(proofConfig);
         byte[] hmacKey = new byte[32];
         new SecureRandom().nextBytes(hmacKey);
+        Keys.EphemeralKey eph = Keys.newEphemeralKey();
+        return createBaseProof(document, proofConfig, mandatoryPointers, issuerSigner, issuerPub, hmacKey,
+                eph.publicKey(), eph::signStatement);
+    }
 
+    interface StatementSigner {
+        byte[] sign(String statement) throws Exception;
+    }
+
+    /** The randomness as arguments, so a test can reproduce the W3C vector byte for byte. */
+    static String createBaseProof(Map<String, Object> document, Map<String, Object> proofConfig,
+            List<String> mandatoryPointers, SignerProvider issuerSigner, PublicKey issuerPub, byte[] hmacKey,
+            PublicKey ephemeralPub, StatementSigner eph) throws Exception {
+        byte[] proofHash = Hashes.hashProofConfig(proofConfig);
         Map<String, List<String>> groups = Map.of("mandatory", mandatoryPointers);
         LabelMap.GroupedCanon grouped = LabelMap.canonicalizeAndGroup(document, hmacKey, groups);
         LabelMap.GroupIndexes mg = grouped.groups.get("mandatory");
         List<String> nonMandatory = Helpers.orderedValues(mg.nonMatching);
         byte[] mandatoryHash = Hashes.hashMandatory(mg.matching);
 
-        Keys.EphemeralKey eph = Keys.newEphemeralKey();
         List<byte[]> signatures = new ArrayList<>(nonMandatory.size());
         for (String nq : nonMandatory) {
-            signatures.add(eph.signStatement(nq));
+            signatures.add(eph.sign(nq));
         }
-        byte[] ephPub = Keys.pubToMultikeyBytes(eph.publicKey());
+        byte[] ephPub = Keys.pubToMultikeyBytes(ephemeralPub);
 
         byte[] toSign = new byte[proofHash.length + ephPub.length + mandatoryHash.length];
         System.arraycopy(proofHash, 0, toSign, 0, proofHash.length);

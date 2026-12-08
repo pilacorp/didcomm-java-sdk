@@ -151,7 +151,7 @@ public final class Pointer {
             sel.put("id", id);
         }
         if (m.containsKey("type")) {
-            sel.put("type", m.get("type"));
+            sel.put("type", Helpers.deepCopy(m.get("type"))); // never the source's own list: it is written below
         }
         return sel;
     }

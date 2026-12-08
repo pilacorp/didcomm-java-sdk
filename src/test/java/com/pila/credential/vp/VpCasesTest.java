@@ -646,6 +646,8 @@ public class VpCasesTest {
     // VP-111: JsonWebSignature2020 RSA, verify only
     @Test
     void jws2020Rsa() throws Exception {
+        refused("unsupported key kind", // DI-100
+                () -> JSONPresentation.create(contents(RSA)).addProofByProvider(p256(), o()));
         JSONPresentation p = JSONPresentation.create(contents(RSA));
         String header = b64("{\"alg\":\"RS256\",\"b64\":false,\"crit\":[\"b64\"]}");
         Signature s = Signature.getInstance("SHA256withRSA");
