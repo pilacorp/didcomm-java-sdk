@@ -354,8 +354,11 @@ public class JWTVerifier {
         } catch (IllegalArgumentException e) {
             throw new Exception("invalid JWT segment: " + e.getMessage(), e);
         }
-        return MAPPER.readValue(bytes, new TypeReference<Map<String, Object>>() {
-        });
+        // As Go's Unmarshal into a map: no byte order mark or other encoding, and the literal null is empty.
+        Map<String, Object> map = MAPPER.readValue(new String(bytes, StandardCharsets.UTF_8),
+                new TypeReference<Map<String, Object>>() {
+                });
+        return map != null ? map : Map.of();
     }
 
     @SuppressWarnings("unchecked")

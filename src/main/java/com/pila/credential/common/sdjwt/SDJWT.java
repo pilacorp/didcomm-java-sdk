@@ -1,6 +1,7 @@
 package com.pila.credential.common.sdjwt;
 
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
@@ -43,7 +44,7 @@ public final class SDJWT {
         if (s == null) {
             return false;
         }
-        String trimmed = s.trim();
+        String trimmed = trimSpace(s);
         if (trimmed.endsWith(".")) {
             trimmed = trimmed.substring(0, trimmed.length() - 1);
         }
@@ -54,10 +55,7 @@ public final class SDJWT {
         if (raw == null || raw.isEmpty()) {
             return false;
         }
-        String s = raw.trim();
-        if (s.startsWith("\"") && s.endsWith("\"")) {
-            s = s.substring(1, s.length() - 1);
-        }
+        String s = unwrap(raw);
         int idx = s.indexOf('~');
         if (idx < 0) {
             return false;
@@ -65,14 +63,41 @@ public final class SDJWT {
         return isJWT(s.substring(0, idx));
     }
 
+    /** Go {@code strings.TrimSpace(strings.Trim(raw, "\""))}: every outer quote first, then white space. */
+    private static String unwrap(String raw) {
+        int from = 0;
+        int to = raw.length();
+        while (from < to && raw.charAt(from) == '"') {
+            from++;
+        }
+        while (to > from && raw.charAt(to - 1) == '"') {
+            to--;
+        }
+        return trimSpace(raw.substring(from, to));
+    }
+
+    /** Go {@code strings.TrimSpace}: Unicode White_Space, so NBSP goes and other control characters stay. */
+    static String trimSpace(String s) {
+        int from = 0;
+        int to = s.length();
+        while (from < to && isSpace(s.charAt(from))) {
+            from++;
+        }
+        while (to > from && isSpace(s.charAt(to - 1))) {
+            to--;
+        }
+        return s.substring(from, to);
+    }
+
+    private static boolean isSpace(char c) {
+        return (c >= '\t' && c <= '\r') || c == 0x85 || Character.isSpaceChar(c);
+    }
+
     public static ParsedSDJWT parse(String raw) throws Exception {
         if (!isSDJWT(raw)) {
             throw new Exception("invalid SD-JWT format");
         }
-        String s = raw.trim();
-        if (s.startsWith("\"") && s.endsWith("\"")) {
-            s = s.substring(1, s.length() - 1);
-        }
+        String s = unwrap(raw);
         String[] parts = s.split("~", -1);
         if (parts.length < 2) {
             throw new Exception("invalid SD-JWT: missing disclosures or terminator");
@@ -80,7 +105,7 @@ public final class SDJWT {
         String issuer = parts[0];
         List<String> disclosures = new ArrayList<>();
         for (int i = 1; i < parts.length; i++) {
-            String seg = parts[i].trim();
+            String seg = trimSpace(parts[i]);
             if (seg.isEmpty()) {
                 continue;
             }
@@ -158,8 +183,10 @@ public final class SDJWT {
         }
         List<?> arr;
         try {
-            arr = MAPPER.readValue(decoded, new TypeReference<List<?>>() {
-            });
+            // As Go's Unmarshal: nothing after the array, no byte order mark, bad UTF-8 replaced.
+            arr = MAPPER.readerFor(new TypeReference<List<?>>() {
+            }).with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .readValue(new String(decoded, StandardCharsets.UTF_8));
         } catch (Exception e) {
             throw new Exception("failed to unmarshal disclosure: " + e.getMessage());
         }

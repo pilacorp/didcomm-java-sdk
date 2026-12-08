@@ -51,7 +51,7 @@ public final class SDJWTDisclosure {
             Map<String, Object> vc, List<String> paths, String sdAlg) throws Exception {
         List<String> out = new ArrayList<>();
         for (String raw : paths) {
-            String path = raw.trim();
+            String path = SDJWT.trimSpace(raw);
             if (path.isEmpty()) {
                 throw new Exception("empty path");
             }
@@ -245,7 +245,7 @@ public final class SDJWTDisclosure {
         String[] parts = path.split("\\.");
         List<PathSegment> segs = new ArrayList<>();
         for (String raw : parts) {
-            String p = raw.trim();
+            String p = SDJWT.trimSpace(raw);
             if (p.isEmpty()) {
                 continue;
             }
@@ -270,7 +270,8 @@ public final class SDJWTDisclosure {
             }
             int i;
             try {
-                i = Integer.parseInt(idxStr);
+                // Go's int is 64-bit: a huge index is "out of range", not "invalid"
+                i = (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, Long.parseLong(idxStr)));
             } catch (NumberFormatException e) {
                 throw new Exception("invalid index \"" + idxStr + "\" in path \"" + path + "\"");
             }

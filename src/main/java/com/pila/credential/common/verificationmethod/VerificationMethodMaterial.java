@@ -35,6 +35,12 @@ public final class VerificationMethodMaterial {
     /** Looks the method up in an already-resolved document, so a proof costs one resolution. */
     public static VerificationMethodEntry findVerificationMethod(DIDDocument doc, String verificationMethodURL)
             throws Exception {
+        if (doc == null) {
+            throw new Exception("did document is nil");
+        }
+        if (verificationMethodURL == null || verificationMethodURL.isEmpty()) {
+            throw new Exception("verification method is empty");
+        }
         if (doc.getVerificationMethod() != null) {
             for (VerificationMethodEntry vm : doc.getVerificationMethod()) {
                 if (verificationMethodURL.equals(vm.getId())) {

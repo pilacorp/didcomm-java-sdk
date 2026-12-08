@@ -63,6 +63,7 @@ public class ResolveSigningVMTest {
         assertEquals(DID + "#key-2", got.url());
     }
 
+    /** CM-133 */
     @Test
     void rejectsKidNotGrantedPurpose() {
         DIDDocument narrowed = baseDoc();

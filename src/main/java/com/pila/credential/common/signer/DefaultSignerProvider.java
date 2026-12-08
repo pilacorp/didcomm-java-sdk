@@ -43,7 +43,7 @@ public final class DefaultSignerProvider implements SignerProvider {
         }
         String hex = privKeyHex.startsWith("0x") ? privKeyHex.substring(2) : privKeyHex;
         this.d = new BigInteger(1, Hex.decode(hex));
-        if (hex.length() != 64 || d.signum() == 0 || d.compareTo(CURVE.getN()) >= 0) {
+        if (!hex.matches("[0-9a-fA-F]{64}") || d.signum() == 0 || d.compareTo(CURVE.getN()) >= 0) {
             throw new IllegalArgumentException("private key must be 32 bytes with 1 <= d < n");
         }
     }
