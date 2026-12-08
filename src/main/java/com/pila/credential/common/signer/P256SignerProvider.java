@@ -83,6 +83,10 @@ public final class P256SignerProvider implements SignerProvider, AlgorithmProvid
         if (hex.length() > 64) {
             throw new IllegalArgumentException("P-256 private key is longer than 32 bytes");
         }
+        // BouncyCastle's decoder skips white space; Go does not
+        if (!hex.matches("([0-9a-fA-F]{2})+")) {
+            throw new IllegalArgumentException("P-256 private key is not a hex string");
+        }
         BigInteger d = new BigInteger(1, Hex.decode(hex));
         if (d.signum() <= 0 || d.compareTo(CURVE_SPEC.getN()) >= 0) {
             throw new IllegalArgumentException("P-256 private key must satisfy 1 <= d < curve order");

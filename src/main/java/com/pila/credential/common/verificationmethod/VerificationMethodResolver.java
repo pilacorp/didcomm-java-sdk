@@ -82,7 +82,9 @@ public class VerificationMethodResolver implements CredentialResolver {
 
         DIDDocument doc;
         try {
-            doc = objectMapper.readValue(body, DIDDocument.class);
+            doc = objectMapper.readerFor(DIDDocument.class)
+                    .with(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .readValue(body);
         } catch (Exception e) {
             throw new Exception("failed to unmarshal DID document JSON: " + e.getMessage(), e);
         }

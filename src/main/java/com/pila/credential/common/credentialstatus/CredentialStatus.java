@@ -1,12 +1,10 @@
 package com.pila.credential.common.credentialstatus;
 
-import com.pila.credential.common.util.Base64Url;
+import com.pila.credential.common.util.Gzip;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
 import java.net.URI;
 import com.pila.credential.common.util.BoundedHttp;
 import java.net.http.HttpClient;
@@ -15,7 +13,6 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Base64;
-import java.util.zip.GZIPInputStream;
 
 /**
  * W3C bitstring status list check (Go {@code credentialstatus.FetchAndCheckRevocation} / {@code IsRevoked}).
@@ -56,7 +53,8 @@ public final class CredentialStatus {
         byte[] body = f.fetch(statusListCredentialURL);
         // Go decodes into typed structs: a missing member is empty, a member of the wrong type is an error (never
         // "not revoked").
-        JsonNode response = object(MAPPER.readTree(body), "response");
+        JsonNode response = object(
+                MAPPER.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(body), "response");
         JsonNode subject = object(object(response.path("data"), "data").path("credentialSubject"), "credentialSubject");
         return isRevoked(position, string(subject, "statusPurpose"), string(subject, "encodedList"));
     }
@@ -81,27 +79,12 @@ public final class CredentialStatus {
         if (!"revocation".equals(statusPurpose)) {
             return false;
         }
-        byte[] bits = decompress(Base64Url.decode(encodedList));
+        byte[] bits = Gzip.decompressFromBase64Url(encodedList, MAX_BITSTRING_BYTES);
         int max = bits.length * 8 - 1;
         if (position < 0 || position > max) {
             throw new Exception("position " + position + " is out of range for bitstring of length " + bits.length
                     + " (max position: " + max + ")");
         }
         return ((bits[position / 8] >> (position % 8)) & 1) == 1;
-    }
-
-    private static byte[] decompress(byte[] gz) throws Exception {
-        try (InputStream in = new GZIPInputStream(new ByteArrayInputStream(gz))) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) > 0) {
-                out.write(buf, 0, n);
-                if (out.size() > MAX_BITSTRING_BYTES) {
-                    throw new Exception("status list bitstring exceeds " + MAX_BITSTRING_BYTES + " bytes");
-                }
-            }
-            return out.toByteArray();
-        }
     }
 }

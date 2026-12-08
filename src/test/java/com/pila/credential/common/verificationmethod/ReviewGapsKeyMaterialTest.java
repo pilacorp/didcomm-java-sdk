@@ -63,6 +63,7 @@ public class ReviewGapsKeyMaterialTest {
 
     // ---- 5.16 base58, 5.14/5.15 multikey, 5.17 private multikey ----
 
+    /** CM-154 */
     @Test
     void base58RejectsEmptyAndKeepsAllOnesAsZeroBytes() throws Exception {
         assertThrows(Exception.class, () -> Multikey.decodeMultibaseKey("z"));
@@ -73,6 +74,7 @@ public class ReviewGapsKeyMaterialTest {
         assertArrayEquals(new byte[1], Multikey.decodeMultibaseKey("z1"));
     }
 
+    /** CM-152, CM-153, CM-154 */
     @Test
     void multikeyDecodeFollowsGoCurvesAndShape() throws Exception {
         assertEquals(Multikey.Curve.P256, Multikey.decodeEc(MB256).curve());
@@ -105,6 +107,7 @@ public class ReviewGapsKeyMaterialTest {
         assertThrows(Exception.class, () -> Multikey.encodePublicKey(k1));
     }
 
+    /** CM-155 */
     @Test
     void privateMultikeyMustBeExactly32BytesInRange() throws Exception {
         assertEquals(BigInteger.valueOf(5),
@@ -119,6 +122,7 @@ public class ReviewGapsKeyMaterialTest {
 
     // ---- 5.19 JWK / 4.28 key source order / 5.18 / 5.21 ----
 
+    /** CM-145, CM-146, CM-147, CM-148 */
     @Test
     void jwkParsingIsRawUrlOnCurveAndSizeLimited() throws Exception {
         assertNotNull(VerificationMethodMaterial.ecPubFromJwk(jwk("EC", "P-256", P256_X, P256_Y)));
@@ -159,6 +163,7 @@ public class ReviewGapsKeyMaterialTest {
         assertThrows(Exception.class, () -> VerificationMethodMaterial.rsaPubKeyFromJwk(noE));
     }
 
+    /** CM-142 */
     @Test
     void ecPubFromVmTakesHexFirstWithoutTypeGating() throws Exception {
         VerificationMethodEntry vm = new VerificationMethodEntry();
@@ -187,6 +192,7 @@ public class ReviewGapsKeyMaterialTest {
         assertThrows(Exception.class, () -> VerificationMethodMaterial.secp256k1PubFromHex("０３"));
     }
 
+    /** CM-140, CM-141 */
     @Test
     void keyKindMatchesGoVMKeyKind() throws Exception {
         VerificationMethodEntry hexMultikeyType = new VerificationMethodEntry();
@@ -237,6 +243,7 @@ public class ReviewGapsKeyMaterialTest {
         return Selector.selectLatestActiveVMForPurpose(doc(fragments), "authentication").getId().substring(7);
     }
 
+    /** CM-130 */
     @Test
     void latestActiveVmTiesGoToTheLargerIdAndFragmentsParseLikeSscanf() throws Exception {
         // expected values: Go SelectLatestActiveVMForPurpose
@@ -255,6 +262,7 @@ public class ReviewGapsKeyMaterialTest {
         assertEquals("#y", pick("#x", "#y"));
     }
 
+    /** CM-135, CM-136, CM-137 */
     @Test
     void selectByKeyKindAndVmForPurpose() throws Exception {
         DIDDocument d = doc("#key-1", "#key-2");
@@ -285,6 +293,7 @@ public class ReviewGapsKeyMaterialTest {
                         VerificationMethodKeyKind.SECP256K1, did -> d));
     }
 
+    /** CM-124 */
     @Test
     void didFromVerificationMethodUrlRequiresDidPrefixAndHash() {
         assertEquals("did:nda:0xabc", assertDid("did:nda:0xabc#key-1"));
@@ -334,6 +343,7 @@ public class ReviewGapsKeyMaterialTest {
 
     // ---- 6.8 signers ----
 
+    /** CM-100, CM-103, CM-106, CM-111 */
     @Test
     void p256ProviderLowSFunctionBackedAndAlgorithm() throws Exception {
         P256SignerProvider local = new P256SignerProvider(
@@ -395,6 +405,7 @@ public class ReviewGapsKeyMaterialTest {
         assertEquals(BigInteger.ONE, LowS.normalize(n, n.subtract(BigInteger.ONE)));
     }
 
+    /** CM-107, CM-108, CM-110, CM-111 */
     @Test
     void rsaProviderSignsPkcs1AndPssOverDigests() throws Exception {
         KeyPairGenerator g = KeyPairGenerator.getInstance("RSA");
