@@ -2,30 +2,33 @@ package com.pila.credential.common.sdjwt;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.pila.credential.common.util.Base64Url;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
-/** Go's jose.DecodeSegment is raw base64url: no padding, no stray trailing bits. */
+/**
+ * Go's common/sdjwt and common/jwt decode with the non-strict {@code base64.RawURLEncoding}: no "=" padding, but
+ * CR/LF are skipped and stray trailing bits are accepted. (Go's separate jose package is strict.)
+ */
 class DisclosureStrictTest {
-    static final String JSON = "[\"salt\",\"name\",\"v\"]";
+    // ["a","b","c"]
+    static final String RAW = "WyJhIiwiYiIsImMiXQ";
 
     @Test
-    void acceptsRawBase64url() throws Exception {
-        String d = Base64.getUrlEncoder().withoutPadding().encodeToString(JSON.getBytes(StandardCharsets.UTF_8));
-        assertNotNull(SDJWT.parseDisclosure(d));
+    void acceptsWhatGoRawUrlEncodingAccepts() throws Exception {
+        assertNotNull(SDJWT.parseDisclosure(RAW));
+        assertNotNull(SDJWT.parseDisclosure(RAW.substring(0, 4) + "\r\n" + RAW.substring(4)));
+        assertNotNull(SDJWT.parseDisclosure(RAW.substring(0, RAW.length() - 1) + "R"));
+        assertArrayEquals("hi".getBytes(StandardCharsets.UTF_8), Base64Url.decode("a\nG\rk"));
     }
 
     @Test
-    void refusesPaddingAndStrayBits() {
+    void refusesPadding() {
         String padded = Base64.getUrlEncoder().encodeToString("[\"a\",\"b\",\"c\"]".getBytes(StandardCharsets.UTF_8));
         assertTrue(padded.endsWith("="), padded);
         assertThrows(Exception.class, () -> SDJWT.parseDisclosure(padded));
-        // "WyJhIiwiYiIsImMiXQ" is the raw form; flipping the unused low bits of the last char keeps the bytes
-        String raw = padded.replace("=", "");
-        char last = raw.charAt(raw.length() - 1);
-        String stray = raw.substring(0, raw.length() - 1) + (char) (last == 'Q' ? 'R' : last + 1);
-        assertThrows(Exception.class, () -> SDJWT.parseDisclosure(stray));
+        assertThrows(IllegalArgumentException.class, () -> Base64Url.decode(padded));
     }
 }

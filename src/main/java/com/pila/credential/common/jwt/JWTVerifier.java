@@ -16,7 +16,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.PublicKey;
 import java.time.Instant;
-import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 
@@ -341,10 +340,7 @@ public class JWTVerifier {
 
     /** Go's base64.RawURLEncoding: URL alphabet, no padding. */
     private static byte[] rawUrlDecode(String b64) {
-        if (b64.indexOf('=') >= 0) {
-            throw new IllegalArgumentException("illegal base64 data: padding is not allowed");
-        }
-        return Base64.getUrlDecoder().decode(b64);
+        return com.pila.credential.common.util.Base64Url.decode(b64);
     }
 
     private static Map<String, Object> decode(String b64) throws Exception {
