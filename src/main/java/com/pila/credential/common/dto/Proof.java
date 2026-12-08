@@ -83,9 +83,22 @@ public class Proof {
         for (String[] f : scalars) {
             put(m, f[0], f[1]);
         }
-        put(m, "domain", domain);
-        put(m, "previousProof", previousProof);
+        putStrings(m, "domain", domain);
+        putStrings(m, "previousProof", previousProof);
         return m;
+    }
+
+    /**
+     * domain / previousProof: Go's omitempty is on the slice, so {@code [""]} (and a parsed {@code ""}) stays, as
+     * the proof configuration hashes it.
+     */
+    private void putStrings(java.util.Map<String, Object> m, String key, Object value) {
+        boolean emptyMember = value instanceof java.util.List<?> l ? l.size() == 1 && "".equals(l.get(0))
+                : "".equals(value) && raw != null && "".equals(raw.get(key));
+        put(m, key, value);
+        if (emptyMember) {
+            m.put(key, "");
+        }
     }
 
     private static void put(java.util.Map<String, Object> m, String key, Object value) {

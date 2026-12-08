@@ -81,6 +81,7 @@ class W3cRdfcConformanceTest {
         }
     }
 
+    // DI-019
     @Test
     void phase1_canonicalizeDocument() throws Exception {
         byte[] got = Processor.canonicalizeDocument(unsignedDoc());
@@ -104,6 +105,7 @@ class W3cRdfcConformanceTest {
                 new String(got, StandardCharsets.UTF_8));
     }
 
+    // DI-019
     @Test
     void phase3_hashes() throws Exception {
         byte[] docCanon = Processor.canonicalizeDocument(unsignedDoc());
@@ -115,6 +117,7 @@ class W3cRdfcConformanceTest {
         assertEquals(readHex("proofHashECDSAP256.txt"), proofHash);
     }
 
+    // DI-002, DI-019
     @Test
     void phase4_hashData() throws Exception {
         JSONMap doc = signedDoc();
@@ -122,6 +125,7 @@ class W3cRdfcConformanceTest {
         assertEquals(readHex("combinedHashECDSAP256.txt"), HexFormat.of().formatHex(got));
     }
 
+    // DI-019
     @Test
     void phase5_proofValueEncoding() throws Exception {
         String sigHex = readHex("sigHexECDSAP256.txt");
@@ -146,6 +150,7 @@ class W3cRdfcConformanceTest {
                 new String(got, StandardCharsets.UTF_8));
     }
 
+    // DI-019, DI-020
     @Test
     void phase7_verifyProofWithDidKey() throws Exception {
         JSONMap doc = signedDoc();

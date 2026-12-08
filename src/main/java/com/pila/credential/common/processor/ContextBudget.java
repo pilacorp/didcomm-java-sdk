@@ -52,7 +52,7 @@ final class ContextBudget implements DocumentLoader {
         byte[] local = LocalContextDocumentLoader.localBytes(url);
         if (local != null) {
             if ((bytes += local.length) > MAX_CONTEXT_BYTES_PER_OPERATION) throw overflow();
-            return LocalContextDocumentLoader.documentOf(url, local);
+            return LocalContextDocumentLoader.bundled(local);
         }
         if (++loads > MAX_CONTEXT_LOADS || System.nanoTime() - deadline > 0) throw overflow();
         DocumentLoader injected = LOADER_OVERRIDE.get();

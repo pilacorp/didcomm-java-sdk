@@ -39,7 +39,8 @@ public final class JwsDetached {
             throw new Exception("jws header b64 must be false");
         }
         Object crit = hdr.get("crit");
-        if (!(crit instanceof List) || !((List<?>) crit).contains("b64")) {
+        if (!(crit instanceof List) || !((List<?>) crit).contains("b64")
+                || !((List<?>) crit).stream().allMatch(c -> c == null || c instanceof String)) {
             throw new Exception("jws header crit must include b64");
         }
         return (String) alg;

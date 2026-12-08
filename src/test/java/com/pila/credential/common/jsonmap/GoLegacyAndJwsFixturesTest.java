@@ -26,6 +26,7 @@ class GoLegacyAndJwsFixturesTest {
     private static final ObjectMapper MAPPER = new ObjectMapper()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
+    // DI-095
     @TestFactory
     List<DynamicTest> javaAgreesWithGo() throws Exception {
         JsonNode all;

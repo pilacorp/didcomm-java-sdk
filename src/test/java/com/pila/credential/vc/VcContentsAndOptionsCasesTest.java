@@ -415,6 +415,7 @@ public class VcContentsAndOptionsCasesTest {
         return opts().withSchemaValidation().withSchemaLoader(id -> bytes(schema));
     }
 
+    // DI-231 (file reference), DI-233, DI-234
     // VC-063, VC-064, VC-065, VC-066, VC-067, VC-068, VC-069, VC-070, VC-071, VC-072
     @Test
     void schemaValidation(@TempDir Path dir) throws Exception {
@@ -464,6 +465,30 @@ public class VcContentsAndOptionsCasesTest {
         JOSECredential.parse((String) jose.serialize(), loading(SCHEMA));
         refused("credential validation failed",
                 () -> JOSECredential.parse(((String) jose.serialize()).split("~")[0] + "~", loading(SCHEMA)));
+    }
+
+    // DI-231: without a custom loader the schema is fetched by its URL
+    @Test
+    void schemaFetchedOverHttp() throws Exception {
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        List<String> paths = new ArrayList<>();
+        server.createContext("/", x -> {
+            paths.add(x.getRequestURI().getPath());
+            byte[] body = SCHEMA.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            x.sendResponseHeaders(200, body.length);
+            x.getResponseBody().write(body);
+            x.close();
+        });
+        server.start();
+        try {
+            String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/age.json";
+            JSONCredential.newJSONCredential(withSchema(5, url), opts().withSchemaValidation());
+            refused("credential validation failed",
+                    () -> JSONCredential.newJSONCredential(withSchema(-1, url), opts().withSchemaValidation()));
+            assertTrue(paths.contains("/age.json"), paths.toString());
+        } finally {
+            server.stop(0);
+        }
     }
 
     // ---- validity window and time claims ----

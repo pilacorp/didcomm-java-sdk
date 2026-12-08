@@ -20,6 +20,7 @@ class BlankNodeWorkTest {
         assertTrue((System.nanoTime() - start) / 1_000_000 < maxMillis, "refusal was slow");
     }
 
+    // DI-184
     @Test
     void refusesExpensiveBlankNodes() {
         Map<String, Map<String, Object>> docs = Map.of(
@@ -35,6 +36,7 @@ class BlankNodeWorkTest {
         }));
     }
 
+    // DI-185
     /** What the cap must let through: nodes that differ in data cost nothing; interchangeable proofs are the one real repeat. */
     @Test
     void acceptsCredentialShapes() {
@@ -56,6 +58,7 @@ class BlankNodeWorkTest {
                 assertDoesNotThrow(() -> entry.run(doc), name + "/" + fn)));
     }
 
+    // DI-186
     /** A clique just inside the score must stay cheap: the limit bounds the time. */
     @Test
     void limitIsCheap() throws Exception {
@@ -66,6 +69,7 @@ class BlankNodeWorkTest {
         assertTrue((System.nanoTime() - start) / 1_000_000 < 5000);
     }
 
+    // DI-180, DI-181
     /** The legacy canonicalizer keeps its lenient semantics: an undefined term is silently dropped, not rejected. */
     @Test
     void legacyCanonicalizeDocumentStaysLenient() throws Exception {
@@ -89,6 +93,7 @@ class BlankNodeWorkTest {
         assertTrue((System.nanoTime() - start) / 1_000_000 < 5000);
     }
 
+    // DI-188
     /** 100 nodes of 96 predicates scored exactly the old limit and took 7 s in Go. */
     @Test
     void refusesManyEdges() {
@@ -102,6 +107,7 @@ class BlankNodeWorkTest {
         assertRefused(Processor::canonicalizeForSd, doc, 10000);
     }
 
+    // DI-187
     /** A list of one repeated value is the real document nearest the limit. */
     @Test
     void blankNodeWorkLimit() throws Exception {
@@ -114,6 +120,7 @@ class BlankNodeWorkTest {
         assertTrue(JsonLdLimitException.has(e, Kind.BLANK_NODE_WORK), "one past the limit: " + e);
     }
 
+    // DI-189
     /** Nodes with nothing to order cost one pass, whatever their edges. */
     @Test
     void ignoresGroupsWithNoSearch() throws Exception {

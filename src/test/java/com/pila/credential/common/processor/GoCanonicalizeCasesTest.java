@@ -14,6 +14,7 @@ import java.util.Map;
 
 /** 40 documents canonicalized by go-credential-sdk (processor.Canonicalize = "new", CanonicalizeFull = "legacy"). */
 class GoCanonicalizeCasesTest {
+    // DI-182
     @Test
     void matchesGo() throws Exception {
         ObjectMapper om = new ObjectMapper();

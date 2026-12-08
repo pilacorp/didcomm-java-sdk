@@ -40,6 +40,7 @@ class ContextTermsTest {
         assertTrue(JsonLdLimitException.has(e, kind), "expected " + kind + ", got " + e);
     }
 
+    // DI-210
     @Test
     void inlineLimit() {
         termEntries().forEach((fn, entry) -> {
@@ -48,6 +49,7 @@ class ContextTermsTest {
         });
     }
 
+    // DI-211
     /** Contexts inside the document count wherever they are, as do scoped ones and the nested form. */
     @Test
     void inlineCountReachesEveryContext() {
@@ -67,6 +69,7 @@ class ContextTermsTest {
         return b.append("}}").toString();
     }
 
+    // DI-212
     @Test
     void remoteLimit() throws Exception {
         try (Server srv = new Server(ex -> respond(ex, 200, "application/ld+json",
@@ -76,6 +79,7 @@ class ContextTermsTest {
         }
     }
 
+    // DI-213
     /** A context named many times is many parses of the same terms, not more terms. */
     @Test
     void repeatedContextCountsOnce() throws Exception {
@@ -88,6 +92,7 @@ class ContextTermsTest {
         }
     }
 
+    // DI-214
     @Test
     void lengthLimit() {
         java.util.function.IntFunction<String> lng = n -> "https://example.org/" + "x".repeat(n - "https://example.org/".length());
@@ -107,6 +112,7 @@ class ContextTermsTest {
         });
     }
 
+    // DI-215
     /** What a chain adds to an IRI is bounded however it is spread over terms. */
     @Test
     void chainLimit() {
@@ -123,6 +129,7 @@ class ContextTermsTest {
         assertKind(Kind.TERM_TOO_LONG, Processor::canonicalizeForSd, docWithContext(past, "last"));
     }
 
+    // DI-216
     /** Every way the library joins two strings into an IRI has to count. */
     @Test
     void chainShapes() {
@@ -148,6 +155,7 @@ class ContextTermsTest {
         ctxs.forEach((name, ctx) -> assertKind(Kind.TERM_TOO_LONG, Processor::expandJsonLd, docWithContext(ctx, "last")));
     }
 
+    // DI-216
     /** A chain that crosses from the document into a remote context and back is one chain. */
     @Test
     void chainCrossesInlineAndRemote() throws Exception {
@@ -162,6 +170,7 @@ class ContextTermsTest {
         }
     }
 
+    // DI-217
     /** What real contexts look like must pass with room: many terms over a few prefixes, and aliases. */
     @Test
     void acceptsRealShapes() {

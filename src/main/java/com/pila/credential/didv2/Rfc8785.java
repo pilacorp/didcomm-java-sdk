@@ -96,6 +96,9 @@ public final class Rfc8785 {
         }
         String hex = new String(d, start, 4, StandardCharsets.US_ASCII);
         try {
+            if (hex.startsWith("+")) { // Java takes a sign, Go's ParseUint does not
+                throw new NumberFormatException(hex);
+            }
             return Integer.parseUnsignedInt(hex, 16);
         } catch (NumberFormatException e) {
             throw new Exception("invalid \\u escape: " + hex);
