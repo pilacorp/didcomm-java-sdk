@@ -38,10 +38,7 @@ public final class PresentationParser {
         } catch (com.fasterxml.jackson.core.JsonProcessingException notJson) {
             // not a JSON object: try the token forms below
         }
-        String val = new String(raw, StandardCharsets.UTF_8).trim();
-        if (val.length() >= 2 && val.startsWith("\"") && val.endsWith("\"")) {
-            val = val.substring(1, val.length() - 1).trim();
-        }
+        String val = com.pila.credential.common.sdjwt.SDJWT.unwrap(new String(raw, StandardCharsets.UTF_8));
         if (isJWTShaped(val)) {
             try {
                 Map<String, Object> header = MAPPER.readValue(Base64Url.decode(val.split("\\.")[0]),

@@ -152,6 +152,12 @@ class ParitySuitesTest {
         assertDoesNotThrow(() -> StrictPurposeCheck.enforce(doc, vm, "assertionMethod", "not a time"));
         assertThrows(Exception.class, () -> StrictPurposeCheck.enforce(doc, vm, "authentication", ""));
         assertThrows(Exception.class, () -> StrictPurposeCheck.enforce(doc, vm, "keyAgreement", ""));
+        // a JSON null in a purpose array reads as "" in Go and is skipped, not a NullPointerException
+        doc.setAssertionMethod(java.util.Arrays.asList(null, "#key-1"));
+        assertDoesNotThrow(() -> StrictPurposeCheck.enforce(doc, vm, "assertionMethod", "not a time"));
+        assertTrue(com.pila.credential.common.verificationmethod.Selector.idInPurposeArray("did:x#key-1", "did:x",
+                java.util.Arrays.asList(null, "#key-1")));
+        doc.setAssertionMethod(List.of("#key-1"));
         vm.setRevoked("2026-01-02T00:00:00Z");
         vm.setRevocationReason("superseded");
         assertDoesNotThrow(() -> StrictPurposeCheck.enforce(doc, vm, "assertionMethod", "2026-01-01T00:00:00Z"));

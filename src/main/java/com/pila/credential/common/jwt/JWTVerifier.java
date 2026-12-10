@@ -312,18 +312,8 @@ public class JWTVerifier {
 
     /** Go's {@code jwtutil.NumericClaim("iat")}: absent or null is nil, otherwise a number above zero. */
     private static Instant jwtIssuedAt(Map<String, Object> body) throws Exception {
-        Object iat = body.get("iat");
-        if (iat == null) {
-            return null;
-        }
-        if (!(iat instanceof Number n)) {
-            throw new Exception("invalid iat type: " + iat.getClass().getSimpleName());
-        }
-        long sec = n.longValue();
-        if (sec <= 0) {
-            throw new Exception("invalid iat value: " + iat);
-        }
-        return Instant.ofEpochSecond(sec);
+        Long sec = com.pila.credential.common.util.Vcdm.numericClaim(body, "iat");
+        return sec == null ? null : com.pila.credential.common.util.Vcdm.instantOf(sec);
     }
 
     private static void enforceStrictPurpose(DIDDocument doc, VerificationMethodEntry vm, String purpose,

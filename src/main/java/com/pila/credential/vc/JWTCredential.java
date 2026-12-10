@@ -1,5 +1,6 @@
 package com.pila.credential.vc;
 
+import com.pila.credential.common.sdjwt.SDJWT;
 import com.pila.credential.common.util.GoJson;
 import com.pila.credential.common.util.Base64Url;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -109,10 +110,7 @@ public class JWTCredential implements SignableCredential {
     }
 
     public static JWTCredential parseJWTCredential(String rawJWT, CredentialOptions opts) throws Exception {
-        String jwt = rawJWT == null ? "" : rawJWT.trim();
-        if (jwt.length() >= 2 && jwt.startsWith("\"") && jwt.endsWith("\"")) {
-            jwt = jwt.substring(1, jwt.length() - 1).trim();
-        }
+        String jwt = SDJWT.unwrap(rawJWT == null ? "" : rawJWT); // Go: TrimSpace(Trim(raw, "\""))
         // base64url has no "~", so a valid JWT never contains one: a "~" means the SD-JWT combined form.
         if (jwt.contains("~")) {
             throw new SDJWTRequiresJOSEException("parseJWTCredential: token is in SD-JWT combined form");

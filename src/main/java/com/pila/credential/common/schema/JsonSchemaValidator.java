@@ -16,7 +16,10 @@ import com.google.re2j.Pattern;
  * multipleOf, min/maxProperties, allOf/anyOf/oneOf/not, if/then/else and local {@code $ref}
  * ({@code #}, {@code #/definitions/...}). Not supported and refused rather than ignored: remote {@code $ref}.
  * {@code format} follows gojsonschema's 17 checkers ({@link FormatChecks}), on strings and numbers. Regexes
- * use RE2/J, the same linear-time RE2 syntax Go uses.
+ * use RE2/J, the same linear-time RE2 syntax Go uses; its Unicode tables are older than Go's, so a {@code \p{..}}
+ * class can differ on recent characters. Known differences from gojsonschema: {@code $schema} is not read (the
+ * draft-07 rules always apply, where Go picks draft 4, 6, 7 or a hybrid), keyword values are not type-checked at
+ * load, and {@code $id} anchors and remote {@code $ref}s are not resolved.
  */
 public final class JsonSchemaValidator {
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -30,12 +33,70 @@ public final class JsonSchemaValidator {
 
     /** Returns the list of violations (empty when the instance is valid). */
     public static List<String> validate(byte[] schemaJson, Object instance) throws Exception {
+        return validate(schemaJson, "", instance);
+    }
+
+    /**
+     * Validates against the schema at {@code fragment} of the document (the part of a {@code credentialSchema.id}
+     * after {@code #}); {@code $ref}s still resolve against the whole document. Like gojsonschema, a fragment that
+     * is not a JSON pointer (no leading "/") selects the whole document, and a pointer that finds nothing is an error.
+     */
+    public static List<String> validate(byte[] schemaJson, String fragment, Object instance) throws Exception {
         JsonNode schema = MAPPER.readTree(schemaJson);
         JsonNode inst = MAPPER.valueToTree(instance);
         compilePatterns(schema); // gojsonschema compiles every pattern when it loads the schema
         JsonSchemaValidator v = new JsonSchemaValidator(schema);
-        v.check(schema, inst, "(root)", 0);
+        JsonNode start = schema;
+        if (fragment.startsWith("/")) {
+            start = schema.at(pointer(fragment));
+            if (start.isMissingNode()) {
+                throw new Exception("schema: fragment " + fragment + " does not resolve");
+            }
+        }
+        v.check(start, inst, "(root)", 0);
         return v.errors;
+    }
+
+    /** A URI fragment as a JSON pointer: percent-escapes decoded (UTF-8), then Jackson reads ~0 and ~1. */
+    private static String pointer(String fragment) throws Exception {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] in = fragment.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        for (int i = 0; i < in.length; i++) {
+            if (in[i] == '%' && i + 2 < in.length && Character.digit(in[i + 1], 16) >= 0 && Character.digit(in[i + 2], 16) >= 0) {
+                out.write(Character.digit(in[i + 1], 16) << 4 | Character.digit(in[i + 2], 16));
+                i += 2;
+            } else {
+                out.write(in[i]);
+            }
+        }
+        return out.toString(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /**
+     * gojsonschema's equality for enum, const and uniqueItems: both sides go through JSON decoding without
+     * json.Number, so numbers compare as float64 (1 and 1.0 are equal) and object member order is
+     * irrelevant.
+     */
+    private static boolean same(JsonNode a, JsonNode b) {
+        if (a.isNumber() && b.isNumber()) {
+            return Double.valueOf(a.doubleValue()).equals(b.doubleValue());
+        }
+        if (a.isArray() && b.isArray()) {
+            if (a.size() != b.size()) return false;
+            for (int i = 0; i < a.size(); i++) {
+                if (!same(a.get(i), b.get(i))) return false;
+            }
+            return true;
+        }
+        if (a.isObject() && b.isObject()) {
+            if (a.size() != b.size()) return false;
+            for (var it = a.fields(); it.hasNext(); ) {
+                var e = it.next();
+                if (!b.has(e.getKey()) || !same(e.getValue(), b.get(e.getKey()))) return false;
+            }
+            return true;
+        }
+        return a.equals(b);
     }
 
     /** Fails the schema on a pattern RE2 refuses, even when no value ever reaches it (Go: "pattern must be a valid regex"). */
@@ -63,15 +124,22 @@ public final class JsonSchemaValidator {
     }
 
     private static void compile(String regex) throws Exception {
+        if (!isValidRegex(regex)) {
+            throw new Exception("schema: pattern must be a valid regex: " + regex);
+        }
+    }
+
+    /**
+     * Go's {@code regexp.Compile}: RE2 syntax, and a repeat count above 1000 (nested counts multiplied) is
+     * refused. One check for {@code pattern}, {@code patternProperties} and {@code format: regex}.
+     */
+    static boolean isValidRegex(String regex) {
         try {
             Pattern.compile(regex);
         } catch (com.google.re2j.PatternSyntaxException e) {
-            throw new Exception("schema: pattern must be a valid regex: " + regex);
+            return false;
         }
-        if (repeatProduct(regex, new int[] {0}, false) > 1000) {
-            // Go's regexp/syntax: a count above 1000, or nested counts whose product is above 1000, is refused
-            throw new Exception("schema: pattern must be a valid regex (repeat count too large): " + regex);
-        }
+        return repeatProduct(regex, new int[] {0}, false) <= 1000;
     }
 
     /**
@@ -84,7 +152,16 @@ public final class JsonSchemaValidator {
         while (pos[0] < re.length()) {
             char c = re.charAt(pos[0]);
             if (c == '\\') {
-                pos[0] += 2;
+                int i = pos[0] + 1;
+                if (i < re.length() && re.charAt(i) == 'Q') { // a literal run, up to the closing E escape
+                    int end = re.indexOf("\\E", i);
+                    pos[0] = end < 0 ? re.length() : end + 2;
+                } else if (i + 1 < re.length() && "xpP".indexOf(re.charAt(i)) >= 0 && re.charAt(i + 1) == '{') {
+                    int end = re.indexOf('}', i); // x{41}, p{Greek}: braces that are not a repeat count
+                    pos[0] = end < 0 ? re.length() : end + 1;
+                } else {
+                    pos[0] += 2;
+                }
                 lastAtom = 1;
             } else if (c == '[') {
                 int i = pos[0] + 1;
@@ -134,7 +211,7 @@ public final class JsonSchemaValidator {
 
     private boolean check(JsonNode schema, JsonNode inst, String path, int depth) throws Exception {
         int before = errors.size();
-        if (depth > 64) {
+        if (depth > 64) { // schema levels that read the same instance node; instance depth is not capped, like gojsonschema
             throw new Exception("schema nesting too deep");
         }
         if (schema.isBoolean()) {
@@ -151,7 +228,7 @@ public final class JsonSchemaValidator {
             if (!ref.startsWith("#")) {
                 throw new Exception("unsupported remote $ref " + ref);
             }
-            JsonNode target = ref.equals("#") ? root : root.at(ref.substring(1));
+            JsonNode target = ref.equals("#") ? root : root.at(pointer(ref.substring(1)));
             if (target.isMissingNode()) {
                 throw new Exception("unresolvable $ref " + ref);
             }
@@ -164,13 +241,13 @@ public final class JsonSchemaValidator {
         if (schema.has("enum")) {
             boolean ok = false;
             for (JsonNode e : schema.get("enum")) {
-                ok |= e.equals(inst);
+                ok |= same(e, inst);
             }
             if (!ok) {
                 errors.add(path + ": must be one of " + schema.get("enum"));
             }
         }
-        if (schema.has("const") && !schema.get("const").equals(inst)) {
+        if (schema.has("const") && !same(schema.get("const"), inst)) {
             errors.add(path + ": must equal " + schema.get("const"));
         }
         if (inst.isObject()) {
@@ -292,7 +369,7 @@ public final class JsonSchemaValidator {
             boolean matched = false;
             if (props != null && props.has(name)) {
                 matched = true;
-                check(props.get(name), inst.get(name), path + "." + name, depth + 1);
+                check(props.get(name), inst.get(name), path + "." + name, 0);
             }
             if (patterns != null) {
                 Iterator<String> pn = patterns.fieldNames();
@@ -300,7 +377,7 @@ public final class JsonSchemaValidator {
                     String p = pn.next();
                     if (find(p, name)) {
                         matched = true;
-                        check(patterns.get(p), inst.get(name), path + "." + name, depth + 1);
+                        check(patterns.get(p), inst.get(name), path + "." + name, 0);
                     }
                 }
             }
@@ -309,7 +386,7 @@ public final class JsonSchemaValidator {
                 if (ap.isBoolean() && !ap.booleanValue()) {
                     errors.add(path + ": additional property " + name + " is not allowed");
                 } else if (ap.isObject()) {
-                    check(ap, inst.get(name), path + "." + name, depth + 1);
+                    check(ap, inst.get(name), path + "." + name, 0);
                 }
             }
         }
@@ -350,7 +427,7 @@ public final class JsonSchemaValidator {
         if (schema.has("uniqueItems") && schema.get("uniqueItems").asBoolean()) {
             for (int i = 0; i < inst.size(); i++) {
                 for (int j = i + 1; j < inst.size(); j++) {
-                    if (inst.get(i).equals(inst.get(j))) {
+                    if (same(inst.get(i), inst.get(j))) {
                         errors.add(path + ": items " + i + " and " + j + " are equal");
                     }
                 }
@@ -365,13 +442,13 @@ public final class JsonSchemaValidator {
                 s = items;
             }
             if (s != null) {
-                check(s, inst.get(i), path + "." + i, depth + 1);
+                check(s, inst.get(i), path + "." + i, 0);
             }
         }
         if (schema.has("contains")) {
             boolean any = false;
             for (JsonNode e : inst) {
-                any |= sub(schema.get("contains"), e, path, depth);
+                any |= sub(schema.get("contains"), e, path, -1);
             }
             if (!any) {
                 errors.add(path + ": must contain at least one item matching the schema");

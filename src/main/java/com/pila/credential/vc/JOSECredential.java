@@ -165,10 +165,7 @@ public class JOSECredential implements SignableCredential {
     }
 
     public static JOSECredential parse(String rawJWT, CredentialOptions opts) throws Exception {
-        String trimmed = rawJWT.trim();
-        if (trimmed.length() >= 2 && trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
-            trimmed = trimmed.substring(1, trimmed.length() - 1).trim();
-        }
+        String trimmed = SDJWT.unwrap(rawJWT);
 
         String issuerJWT;
         List<String> disclosures = new ArrayList<>();

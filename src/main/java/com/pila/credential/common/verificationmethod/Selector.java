@@ -139,6 +139,9 @@ public final class Selector {
             frag = vmID.substring(did.length());
         }
         for (String ref : arr) {
+            if (ref == null) {
+                ref = ""; // a JSON null in the array reads as "" in Go
+            }
             if (ref.equals(vmID) || ref.equals(frag)) {
                 return true;
             }

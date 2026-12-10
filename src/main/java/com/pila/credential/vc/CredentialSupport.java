@@ -160,6 +160,7 @@ final class CredentialSupport {
                         "credentialSchema.id must be a non-empty string");
             }
             byte[] schemaBytes;
+            String fragment = ""; // gojsonschema NewReferenceLoader: the document at the URL, the schema at the pointer after #
             if (opts != null && opts.getSchemaLoader() != null) {
                 try {
                     schemaBytes = opts.getSchemaLoader().load(id);
@@ -172,11 +173,13 @@ final class CredentialSupport {
                             "failed to load schema via custom loader: schema is empty");
                 }
             } else {
-                schemaBytes = loadSchemaByReference(id);
+                int hash = id.indexOf('#');
+                fragment = hash < 0 ? "" : id.substring(hash + 1);
+                schemaBytes = loadSchemaByReference(hash < 0 ? id : id.substring(0, hash));
             }
             List<String> errors;
             try {
-                errors = JsonSchemaValidator.validate(schemaBytes, instance);
+                errors = JsonSchemaValidator.validate(schemaBytes, fragment, instance);
             } catch (Exception e) {
                 throw new CredentialException(Code.SCHEMA_VALIDATION, "failed to validate schema: " + e.getMessage(), e);
             }
@@ -244,6 +247,9 @@ final class CredentialSupport {
         }
         int position;
         try {
+            if (!idx.matches("[+-]?[0-9]+")) { // strconv.Atoi: ASCII digits only (Integer.parseInt takes any script's)
+                throw new NumberFormatException("For input string: \"" + idx + "\"");
+            }
             position = Integer.parseInt(idx);
         } catch (NumberFormatException e) {
             throw new Exception("invalid credentialStatus.statusListIndex: " + e.getMessage(), e);

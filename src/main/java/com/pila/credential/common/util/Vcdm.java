@@ -131,16 +131,25 @@ public final class Vcdm {
         Instant now = Instant.now();
         long leeway = Math.max(leewayMs, 0);
         Long nbf = numericClaim(claims, "nbf");
-        if (nbf != null && now.plusMillis(leeway).isBefore(Instant.ofEpochSecond(nbf))) {
-            throw new Exception("signature is not valid before " + Instant.ofEpochSecond(nbf) + " (nbf)");
+        if (nbf != null && now.plusMillis(leeway).isBefore(instantOf(nbf))) {
+            throw new Exception("signature is not valid before " + instantOf(nbf) + " (nbf)");
         }
         Long exp = numericClaim(claims, "exp");
-        if (exp != null && !now.minusMillis(leeway).isBefore(Instant.ofEpochSecond(exp))) {
-            throw new Exception("signature expired at " + Instant.ofEpochSecond(exp) + " (exp)");
+        if (exp != null && !now.minusMillis(leeway).isBefore(instantOf(exp))) {
+            throw new Exception("signature expired at " + instantOf(exp) + " (exp)");
         }
     }
 
-    private static Long numericClaim(Map<String, Object> claims, String name) throws Exception {
+    /** Seconds since 1970 as an Instant; a Go time.Time holds far more, so the ends clamp instead of failing. */
+    public static Instant instantOf(long sec) {
+        return Instant.ofEpochSecond(Math.max(Instant.MIN.getEpochSecond(), Math.min(Instant.MAX.getEpochSecond(), sec)));
+    }
+
+    /**
+     * Go {@code jwtutil.NumericClaim}: absent or null is no claim; a number is read as float64 then int64, and must
+     * be above zero. A number outside int64 (2^64+1 used to wrap to 1970) is refused.
+     */
+    public static Long numericClaim(Map<String, Object> claims, String name) throws Exception {
         Object raw = claims.get(name);
         if (raw == null) {
             return null;
@@ -148,10 +157,10 @@ public final class Vcdm {
         if (!(raw instanceof Number n)) {
             throw new Exception("invalid " + name + " type: " + raw.getClass().getSimpleName());
         }
-        long sec = n.longValue();
-        if (sec <= 0) {
+        double f = n.doubleValue();
+        if (!(f > -0x1p63 && f < 0x1p63) || (long) f <= 0) {
             throw new Exception("invalid " + name + " value: " + raw);
         }
-        return sec;
+        return (long) f;
     }
 }

@@ -64,6 +64,9 @@ public final class StrictPurposeCheck {
             frag = vmId.substring(docId.length());
         }
         for (String ref : arr) {
+            if (ref == null) {
+                ref = ""; // a JSON null in the array reads as "" in Go
+            }
             if (ref.equals(vmId) || ref.equals(frag)) {
                 return true;
             }

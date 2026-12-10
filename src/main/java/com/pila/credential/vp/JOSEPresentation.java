@@ -130,10 +130,7 @@ public final class JOSEPresentation implements Presentation {
     }
 
     public static JOSEPresentation parse(String rawJwt, PresentationOptions opts) throws Exception {
-        String trimmed = rawJwt == null ? "" : rawJwt.trim();
-        if (trimmed.length() >= 2 && trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
-            trimmed = trimmed.substring(1, trimmed.length() - 1).trim();
-        }
+        String trimmed = com.pila.credential.common.sdjwt.SDJWT.unwrap(rawJwt == null ? "" : rawJwt);
         if (!PresentationParser.isJWTShaped(trimmed)) {
             throw new Exception("invalid JWT format");
         }
