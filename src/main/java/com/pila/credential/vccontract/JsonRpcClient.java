@@ -24,16 +24,30 @@ public final class JsonRpcClient implements ReceiptSource, CallSource {
         if (rpcUrl == null || rpcUrl.isEmpty()) {
             throw new IllegalArgumentException("RPC URL is required");
         }
-        this.uri = URI.create(rpcUrl);
+        URI u;
+        try {
+            u = URI.create(rpcUrl);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("RPC URL is invalid", e);
+        }
+        String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(java.util.Locale.ROOT);
+        if (!scheme.equals("http") && !scheme.equals("https")) { // go-ethereum Dial also takes ws, wss and IPC
+            throw new IllegalArgumentException("RPC URL scheme \"" + scheme + "\" is not supported: use http or https");
+        }
+        this.uri = u;
     }
 
     private JsonNode rpc(String method, List<Object> params) {
         try {
             String body = JSON.writeValueAsString(Map.of("jsonrpc", "2.0", "id", 1, "method", method, "params", params));
             long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
-            HttpResponse<java.io.InputStream> res = http.send(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(30))
-                    .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body)).build(),
-                    HttpResponse.BodyHandlers.ofInputStream());
+            HttpRequest.Builder req = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(30))
+                    .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body));
+            String auth = com.pila.credential.common.util.BoundedHttp.basicAuth(uri); // user:pass@ in the URL, as Go sends it
+            if (auth != null) {
+                req.header("Authorization", auth);
+            }
+            HttpResponse<java.io.InputStream> res = http.send(req.build(), HttpResponse.BodyHandlers.ofInputStream());
             byte[] raw;
             try (java.io.InputStream in = res.body()) {
                 if (res.statusCode() / 100 != 2) {
@@ -70,13 +84,10 @@ public final class JsonRpcClient implements ReceiptSource, CallSource {
             throw new VcContractException("invalid transaction receipt");
         }
         String status = r.path("status").asText("0x0");
-        if (!status.startsWith("0x") || status.length() < 3) {
-            throw new VcContractException("invalid receipt status: " + status);
-        }
         long st;
         try {
-            st = Long.parseLong(status.substring(2), 16);
-        } catch (NumberFormatException e) {
+            st = com.pila.credential.didv2.Hex.quantity(status, 64).longValue(); // hexutil.Uint64: "0x01" is refused
+        } catch (IllegalArgumentException e) {
             throw new VcContractException("invalid receipt status: " + status, e);
         }
         List<Log> logs = new ArrayList<>();

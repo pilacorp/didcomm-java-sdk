@@ -132,6 +132,74 @@ class PinnedHttpTest {
         assertEquals("GET /ctx/%C3%A9.jsonld?q=%C3%A9 HTTP/1.1", line.get());
     }
 
+    private static String served(String response) throws Exception {
+        int[] port = new int[1];
+        rawServe(response, p -> port[0] = p, new java.util.concurrent.atomic.AtomicReference<>());
+        var r = PinnedHttp.open(URI.create("http://127.0.0.1:" + port[0] + "/"), Map.of(), System.nanoTime() + 5 * SEC,
+                a -> true);
+        return read(r);
+    }
+
+    /** Go net/http: a chunk size is hex digits only, Content-Length is one plain number. */
+    @Test
+    void framingIsAsStrictAsGo() throws Exception {
+        String head = "HTTP/1.1 200 OK\r\nConnection: close\r\n";
+        assertEquals("abc", served(head + "Transfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n"));
+        assertEquals("abc", served(head + "Transfer-Encoding: chunked\r\n\r\n3;ext=1\r\nabc\r\n0\r\n\r\n"));
+        for (String size : new String[] {"-5", "-1", "+7", "0x3", " 3", "", "1234567890123456"}) { // was: unchecked or accepted
+            assertThrows(java.io.IOException.class,
+                    () -> served(head + "Transfer-Encoding: chunked\r\n\r\n" + size + "\r\nabc\r\n0\r\n\r\n"), size);
+        }
+        assertEquals("abc", served(head + "Content-Length: 3\r\nContent-Length: 3\r\n\r\nabc")); // equal values are one
+        for (String cl : new String[] {"Content-Length: 5, 6\r\n", "Content-Length: +2\r\n", "Content-Length: -1\r\n",
+            "Content-Length: 2\r\nContent-Length: 7\r\n", "Content-Length: x\r\n"}) { // was: read to EOF or truncated
+            assertThrows(java.io.IOException.class, () -> served(head + cl + "\r\nabc+2"), cl);
+        }
+    }
+
+    /** Go's dialer refuses a non-public address per attempt and tries the next one. */
+    @Test
+    void usesTheAddressesThatAreAllowed() throws Exception {
+        HttpServer s = server(ex -> {
+            try {
+                ex.sendResponseHeaders(204, -1);
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+        try {
+            // "localhost" may answer ::1 as well as 127.0.0.1; only the IPv4 one is allowed here
+            var r = PinnedHttp.open(URI.create("http://localhost:" + s.getAddress().getPort() + "/"), Map.of(),
+                    System.nanoTime() + 5 * SEC, a -> a instanceof java.net.Inet4Address);
+            assertEquals(204, r.status());
+            r.close();
+        } finally {
+            s.stop(0);
+        }
+    }
+
+    /** mime.ParseMediaType: lower-cased type, an error for a bare parameter, a repeated one, trailing junk. */
+    @Test
+    void mediaTypeIsReadLikeGo() {
+        assertEquals("application/json", BoundedHttp.mediaType("application/json"));
+        assertEquals("application/json", BoundedHttp.mediaType("APPLICATION/JSON ; charset=utf-8"));
+        assertEquals("application/json", BoundedHttp.mediaType("application/json; a=1; a=1"));
+        assertEquals("application/json", BoundedHttp.mediaType("application/json; a=\"x y\";"));
+        assertEquals("application/jwk+json", BoundedHttp.mediaType("application/jw\u212A+json")); // Go lower-cases U+212A to k
+        for (String bad : new String[] {"", "application/json; charset", "application/json; a=1; a=2", "application/json;;",
+            "text/html, x", "application/json; a=\"x", "application/js\u00f6n", "application/json; a=", "/json"}) {
+            assertNull(BoundedHttp.mediaType(bad), bad);
+        }
+    }
+
+    /** A spent deadline is a Failure(TIMEOUT) from connect() too, not a raw SocketTimeoutException. */
+    @Test
+    void connectUnderASpentDeadlineIsATimeoutFailure() {
+        var e = assertThrows(Failure.class, () -> PinnedHttp.open(URI.create("http://127.0.0.1:9/"), Map.of(),
+                System.nanoTime() - 1, a -> true));
+        assertEquals(Kind.TIMEOUT, e.kind());
+    }
+
     @Test
     void locationIsPercentEncodedAndBlankIsNotFollowed() throws Exception {
         URI base = URI.create("https://h.example/1.0/identifiers/did:x");

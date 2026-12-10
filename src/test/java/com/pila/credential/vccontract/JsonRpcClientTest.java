@@ -19,12 +19,14 @@ class JsonRpcClientTest {
     final AtomicReference<String> reply = new AtomicReference<>();
     final AtomicReference<String> seen = new AtomicReference<>();
     final AtomicReference<Integer> code = new AtomicReference<>(200);
+    final AtomicReference<String> auth = new AtomicReference<>();
 
     @BeforeEach
     void start() throws Exception {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", ex -> {
             seen.set(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            auth.set(ex.getRequestHeaders().getFirst("Authorization"));
             byte[] out = reply.get().getBytes(StandardCharsets.UTF_8);
             ex.sendResponseHeaders(code.get(), out.length);
             ex.getResponseBody().write(out);
@@ -71,5 +73,26 @@ class JsonRpcClientTest {
         code.set(500);
         assertThrows(VcContractException.class, () -> client().call(REGISTRY, "0x"));
         assertThrows(IllegalArgumentException.class, () -> new JsonRpcClient(""));
+    }
+
+    /** hexutil.Uint64: a receipt status "0x01" has a leading zero and is refused (it used to count as success). */
+    @Test
+    void receiptStatusIsAStrictQuantity() {
+        for (String status : new String[] {"0x01", "0x", "0x-1", "1"}) {
+            reply.set("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"status\":\"" + status + "\",\"logs\":[]}}");
+            assertThrows(VcContractException.class, () -> client().getTransactionReceipt(leaf(1)), status);
+        }
+    }
+
+    /** go net/http turns user:pass@ into Basic auth; go-ethereum Dial also takes ws, wss and IPC, which are refused here. */
+    @Test
+    void userinfoBecomesBasicAuthAndOtherSchemesAreRefused() {
+        reply.set("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x\"}");
+        new JsonRpcClient("http://alice:s3%40cret@127.0.0.1:" + server.getAddress().getPort()).call(REGISTRY, "0x");
+        assertEquals("Basic " + java.util.Base64.getEncoder().encodeToString("alice:s3@cret".getBytes(StandardCharsets.UTF_8)), auth.get());
+        client().call(REGISTRY, "0x");
+        assertNull(auth.get());
+        assertThrows(IllegalArgumentException.class, () -> new JsonRpcClient("ws://127.0.0.1:8546"));
+        assertThrows(IllegalArgumentException.class, () -> new JsonRpcClient("/tmp/geth.ipc"));
     }
 }

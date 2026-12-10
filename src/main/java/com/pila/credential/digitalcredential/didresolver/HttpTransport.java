@@ -10,7 +10,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -84,9 +83,8 @@ public final class HttpTransport implements DidResolver.Transport {
             Exception a = DidResolver.answer(status, "status " + status);
             throw a != null ? a : new BoundedHttp.StatusException(status);
         }
-        String ct = res.headers().firstValue("content-type").orElse("");
-        String type = ct.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
-        if (!MEDIA_TYPES.contains(type)) {
+        String type = BoundedHttp.mediaType(res.headers().firstValue("content-type").orElse("")); // Go mime.ParseMediaType
+        if (type == null || !MEDIA_TYPES.contains(type)) {
             throw new Failure(Kind.CONTENT_TYPE_NOT_ACCEPTED, "content type not accepted");
         }
         return res.body();

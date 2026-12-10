@@ -55,6 +55,7 @@ public interface IssuerKeyResolver {
         }
         List<IssuerKeyResolver> all = List.of(resolvers); // refuses null elements
         return iss -> {
+            List<String> reasons = new java.util.ArrayList<>(); // why each resolver declined (Go multi.go)
             for (IssuerKeyResolver r : all) {
                 if (Thread.currentThread().isInterrupted()) {
                     throw new InterruptedException();
@@ -62,10 +63,13 @@ public interface IssuerKeyResolver {
                 try {
                     return r.keys(iss);
                 } catch (IssuerNotSupportedException e) {
-                    continue;
+                    if (e.getMessage() != null && !e.getMessage().isEmpty()) {
+                        reasons.add(e.getMessage());
+                    }
                 }
             }
-            throw new IssuerNotSupportedException("issuerkey: no resolver accepts this issuer");
+            throw new IssuerNotSupportedException("issuerkey: no resolver accepts this issuer"
+                    + (reasons.isEmpty() ? "" : ": " + String.join("; ", reasons)));
         };
     }
 }

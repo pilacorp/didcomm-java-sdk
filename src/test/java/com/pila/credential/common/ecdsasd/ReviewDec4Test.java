@@ -62,15 +62,18 @@ class ReviewDec4Test {
         assertThrows(Exception.class, () -> Pointer.checkPointers(doc, List.of("/a//missing")));
     }
 
+    /** Go reads the whole DID document under the 10 s timeout: no size cap (owner decision, like the schema fetch). */
     @Test
-    void didResolverBodyIsBounded() throws Exception {
+    void didResolverReadsABodyOverFourMiB() throws Exception {
         HttpServer s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         s.createContext("/", ex -> {
             ex.sendResponseHeaders(200, 0);
             byte[] chunk = new byte[1 << 20];
             java.util.Arrays.fill(chunk, (byte) 'x');
             try (var out = ex.getResponseBody()) {
-                for (int i = 0; i < 6; i++) out.write(chunk); // more than the 4 MiB bound
+                out.write("{\"id\":\"did:example:a\",\"pad\":\"".getBytes());
+                for (int i = 0; i < 6; i++) out.write(chunk); // more than the old 4 MiB bound
+                out.write("\"}".getBytes());
             } catch (java.io.IOException ignored) {
                 // the client gave up
             }
@@ -78,8 +81,30 @@ class ReviewDec4Test {
         s.start();
         try {
             var r = new VerificationMethodResolver("http://127.0.0.1:" + s.getAddress().getPort());
-            var e = assertThrows(Exception.class, () -> r.resolveDocument("did:example:a"));
-            assertTrue(e.getMessage().contains("exceeds"), e.getMessage());
+            assertEquals("did:example:a", r.resolveDocument("did:example:a").getId());
+        } finally {
+            s.stop(0);
+        }
+    }
+
+    /** Go decodes revoked into a *time.Time: one malformed value fails the whole document, not just its own method. */
+    @Test
+    void aMalformedRevokedFailsTheWholeDidDocument() throws Exception {
+        String[] body = {"{\"id\":\"did:example:a\",\"verificationMethod\":[{\"id\":\"did:example:a#key-1\",\"revoked\":\"\"},"
+                + "{\"id\":\"did:example:a#key-2\"}]}"};
+        HttpServer s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        s.createContext("/", ex -> {
+            byte[] b = body[0].getBytes();
+            ex.sendResponseHeaders(200, b.length);
+            ex.getResponseBody().write(b);
+            ex.close();
+        });
+        s.start();
+        try {
+            var r = new VerificationMethodResolver("http://127.0.0.1:" + s.getAddress().getPort());
+            assertTrue(assertThrows(Exception.class, () -> r.resolveDocument("did:example:a")).getMessage().contains("unmarshal"));
+            body[0] = body[0].replace("\"revoked\":\"\"", "\"revoked\":\"2024-01-02T03:04:05Z\"");
+            assertEquals(2, r.resolveDocument("did:example:a").getVerificationMethod().size());
         } finally {
             s.stop(0);
         }

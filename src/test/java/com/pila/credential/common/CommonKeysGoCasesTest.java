@@ -308,6 +308,13 @@ class CommonKeysGoCasesTest {
         refused("nil", () -> new P256SignerProvider((java.security.PrivateKey) null));
         refused("nil", () -> new RSASignerProvider(null));
         refused("nil", () -> RSASignerProvider.fromFunc(null, "RS256"));
+        // Go's crypto/rsa refuses to sign with a key under 1024 bits, and both SDKs refuse to verify one
+        java.security.KeyPairGenerator weak = java.security.KeyPairGenerator.getInstance("RSA");
+        weak.initialize(512);
+        java.security.PrivateKey weakKey = weak.generateKeyPair().getPrivate();
+        assertThrows(IllegalArgumentException.class, () -> new RSASignerProvider(weakKey));
+        weak.initialize(1024);
+        assertEquals("RS256", new RSASignerProvider(weak.generateKeyPair().getPrivate()).algorithm());
         // CM-104: "0x" optional, a short scalar is left padded; Go refuses odd length, "0X" and white space
         String full = "00".repeat(31) + "05";
         for (String ok : List.of("05", "0x05", full)) {

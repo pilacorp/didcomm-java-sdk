@@ -22,6 +22,10 @@ public final class LegacyTx {
 
     public static Signed sign(String to, byte[] data, long nonce, long gasLimit, BigInteger gasPrice, long chainId,
             Signer signer) throws Exception {
+        // Go takes uint64 / *big.Int: a negative value would be RLP-encoded as two's complement here (nonce -1 -> 255)
+        if (nonce < 0 || gasLimit < 0 || chainId < 0 || gasPrice != null && gasPrice.signum() < 0) {
+            throw new Exception("nonce, gas limit, gas price and chain id must not be negative");
+        }
         byte[] toBytes = Hex.decode(to);
         List<byte[]> unsigned = new ArrayList<>();
         unsigned.add(Rlp.encodeUint(BigInteger.valueOf(nonce)));

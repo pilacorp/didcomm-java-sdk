@@ -27,21 +27,46 @@ public final class JsonRpcClient implements ChainClient {
     private final RpcTransport transport;
     private final AtomicLong ids = new AtomicLong();
 
+    private static final RpcTransport DEFAULT_TRANSPORT = JsonRpcClient::httpPost;
+
     public JsonRpcClient(String url) {
-        this(url, JsonRpcClient::httpPost);
+        this(url, DEFAULT_TRANSPORT);
+    }
+
+    private static URI httpUri(String url) {
+        URI u;
+        try {
+            u = URI.create(url);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("rpc: invalid URL", e);
+        }
+        String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(java.util.Locale.ROOT);
+        if (!scheme.equals("http") && !scheme.equals("https")) {
+            throw new IllegalArgumentException("rpc: unsupported URL scheme \"" + scheme + "\": use http or https");
+        }
+        return u;
     }
 
     public JsonRpcClient(String url, RpcTransport transport) {
         if (transport == null) {
             throw new IllegalArgumentException("transport is nil");
         }
+        if (url != null && !url.isEmpty() && transport == DEFAULT_TRANSPORT) {
+            httpUri(url); // ws://, wss:// and IPC paths (go-ethereum Dial) are not supported by the default transport
+        }
         this.url = url;
         this.transport = transport;
     }
 
     private static String httpPost(String url, String body) throws Exception {
-        HttpRequest req = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(30))
-                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body)).build();
+        URI uri = httpUri(url);
+        HttpRequest.Builder b = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(30))
+                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body));
+        String auth = com.pila.credential.common.util.BoundedHttp.basicAuth(uri); // user:pass@ in the URL, as Go sends it
+        if (auth != null) {
+            b.header("Authorization", auth);
+        }
+        HttpRequest req = b.build();
         long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
         HttpResponse<java.io.InputStream> resp = HTTP.send(req, HttpResponse.BodyHandlers.ofInputStream());
         try (java.io.InputStream in = resp.body()) {
@@ -79,21 +104,25 @@ public final class JsonRpcClient implements ChainClient {
         return result == null ? MAPPER.nullNode() : result;
     }
 
-    private static BigInteger quantity(JsonNode n, String what) throws Exception {
-        if (n == null || !n.isTextual() || !n.asText().startsWith("0x") || n.asText().length() < 3) {
+    private static BigInteger quantity(JsonNode n, String what, int bits) throws Exception {
+        if (n == null || !n.isTextual()) {
             throw new Exception("rpc: " + what + " is not a hex quantity");
         }
-        return new BigInteger(n.asText().substring(2), 16);
+        try {
+            return Hex.quantity(n.asText(), bits); // hexutil.Big (256 bits) or hexutil.Uint64
+        } catch (IllegalArgumentException e) {
+            throw new Exception("rpc: " + what + " is not a hex quantity: " + e.getMessage(), e);
+        }
     }
 
     @Override
     public BigInteger chainId() throws Exception {
-        return quantity(call("eth_chainId"), "eth_chainId result");
+        return quantity(call("eth_chainId"), "eth_chainId result", 256);
     }
 
     @Override
     public BigInteger pendingNonceAt(String address) throws Exception {
-        return quantity(call("eth_getTransactionCount", address, "pending"), "eth_getTransactionCount result");
+        return quantity(call("eth_getTransactionCount", address, "pending"), "eth_getTransactionCount result", 64);
     }
 
     @Override
@@ -115,7 +144,7 @@ public final class JsonRpcClient implements ChainClient {
             throw new Exception("not found");
         }
         Contract.Receipt out = new Contract.Receipt();
-        out.status = r.has("status") ? quantity(r.get("status"), "receipt status").longValueExact() : 0;
+        out.status = r.has("status") ? quantity(r.get("status"), "receipt status", 64).longValueExact() : 0;
         out.logs = new ArrayList<>();
         for (JsonNode l : r.path("logs")) {
             Contract.ReceiptLog log = new Contract.ReceiptLog();

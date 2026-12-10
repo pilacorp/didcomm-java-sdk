@@ -1,17 +1,13 @@
 package com.pila.credential.digitalcredential.didresolver;
 
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pila.credential.digitalcredential.issuerkey.IssuerKey;
 import com.pila.credential.digitalcredential.issuerkey.IssuerKeyResolver;
+import com.pila.credential.jose.Jose;
 
 import java.security.PublicKey;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -57,11 +53,6 @@ public final class DidResolver implements IssuerKeyResolver {
         }
     }
 
-    private static final ObjectMapper MAPPER = new ObjectMapper(com.fasterxml.jackson.core.JsonFactory.builder()
-            .streamReadConstraints(com.fasterxml.jackson.core.StreamReadConstraints.builder().maxNestingDepth(64).build())
-            .build())
-            .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
-            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     private static final String DID_NS = "https://www.w3.org/ns/did#";
     private static final String KEY_COMPROMISE = "keyCompromise";
     private static final Instant ZERO_TIME = Instant.parse("0001-01-01T00:00:00Z");
@@ -168,16 +159,9 @@ public final class DidResolver implements IssuerKeyResolver {
     static Map<String, Object> parseResolution(byte[] body, String did) throws Exception {
         Map<String, Object> top;
         try {
-            // Go's jose.DecodeJSON: valid UTF-8 only (no encoded surrogates), no BOM, nesting at most 64.
-            String text = java.nio.charset.StandardCharsets.UTF_8.newDecoder()
-                    .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
-                    .decode(java.nio.ByteBuffer.wrap(body)).toString();
-            if (text.startsWith("\uFEFF")) {
-                throw new IllegalArgumentException("BOM");
-            }
-            top = MAPPER.readValue(text, new TypeReference<LinkedHashMap<String, Object>>() {
-            });
+            // Go's jose.DecodeJSONObject: valid UTF-8, no BOM, nesting at most 64, duplicate keys refused (after an
+            // escaped lone surrogate became U+FFFD), numbers kept as their text.
+            top = Jose.decodeJsonObject(body);
         } catch (Exception e) {
             throw fault("invalid resolver response: not a valid JSON object"); // no cause: it may quote the body
         }

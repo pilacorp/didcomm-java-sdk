@@ -75,8 +75,15 @@ public final class BoundedHttp {
         Reply open(URI uri, Map<String, String> headers, long deadlineNanos) throws IOException, InterruptedException;
     }
 
-    /** The JDK client as an Opener (it resolves the host itself on connect). */
+    /**
+     * The JDK client as an Opener (it resolves the host itself on connect).
+     *
+     * @throws IllegalArgumentException if the client follows redirects itself: the redirect rules (origin, https,
+     *         count) are applied here, hop by hop, and a client that follows would skip them (Go wraps the
+     *         {@code CheckRedirect} of any client in {@code safehttp.Get})
+     */
     public static Opener jdk(HttpClient client) {
+        requireNoRedirects(client);
         return (uri, headers, deadline) -> {
             long left = deadline - System.nanoTime();
             if (left <= 0) {
@@ -91,6 +98,13 @@ public final class BoundedHttp {
                 throw new Failure(Kind.TIMEOUT, "request timed out");
             }
         };
+    }
+
+    /** For setters that keep a client for later: fail where it is handed over, not at the first request. */
+    public static void requireNoRedirects(HttpClient client) {
+        if (client.followRedirects() != HttpClient.Redirect.NEVER) {
+            throw new IllegalArgumentException("the HttpClient must not follow redirects: use Redirect.NEVER");
+        }
     }
 
     private static final Set<Integer> REDIRECTS = Set.of(301, 302, 303, 307, 308);
@@ -137,6 +151,93 @@ public final class BoundedHttp {
     }
 
     private BoundedHttp() {
+    }
+
+    /**
+     * What Go's net/http does with {@code user:pass@} in a URL: an "Authorization: Basic ..." value (the JDK client
+     * drops the userinfo), or null when there is none.
+     */
+    public static String basicAuth(URI uri) {
+        String info = uri.getUserInfo(); // percent-decoded, like url.Userinfo
+        return info == null ? null : "Basic " + java.util.Base64.getEncoder()
+                .encodeToString(info.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    /**
+     * The media type of a Content-Type value as Go's {@code mime.ParseMediaType} reads it (lower-cased, parameters
+     * dropped), or null where Go returns an error: no or malformed type, a parameter without a value, a repeated
+     * parameter with another value, trailing junk. RFC 2231 continuations ({@code name*0=}) are not merged.
+     */
+    public static String mediaType(String v) {
+        if (v == null) return null;
+        int semi = v.indexOf(';');
+        String base = semi < 0 ? v : v.substring(0, semi);
+        String type = base.toLowerCase(java.util.Locale.ROOT).strip();
+        int slash = type.indexOf('/');
+        if (slash < 0 ? !token(type) : !(token(type.substring(0, slash)) && token(type.substring(slash + 1)))) return null;
+        String rest = semi < 0 ? "" : v.substring(semi);
+        Map<String, String> params = new java.util.HashMap<>();
+        while (true) {
+            rest = trimLeft(rest);
+            if (rest.isEmpty()) return type;
+            if (rest.charAt(0) != ';') return null;
+            String r = trimLeft(rest.substring(1));
+            int k = 0;
+            while (k < r.length() && tokenChar(r.charAt(k))) k++;
+            String key = r.substring(0, k).toLowerCase(java.util.Locale.ROOT);
+            r = trimLeft(r.substring(k));
+            if (key.isEmpty() || r.isEmpty() || r.charAt(0) != '=') {
+                // a lone ";" (trailing semicolons) ends the list, anything else is an error
+                return key.isEmpty() && rest.substring(1).isBlank() ? type : null;
+            }
+            r = trimLeft(r.substring(1));
+            String value;
+            if (!r.isEmpty() && r.charAt(0) == '"') {
+                StringBuilder b = new StringBuilder();
+                int i = 1;
+                boolean literal = false;
+                for (; i < r.length(); i++) {
+                    char c = r.charAt(i);
+                    if (literal) {
+                        b.append(c);
+                        literal = false;
+                    } else if (c == '"') {
+                        break;
+                    } else if (c == '\\') {
+                        literal = true;
+                    } else if (c != '\r' && c != '\n') {
+                        b.append(c);
+                    }
+                }
+                if (i >= r.length()) return null; // unterminated quote
+                value = b.toString();
+                r = r.substring(i + 1);
+            } else {
+                int e = 0;
+                while (e < r.length() && tokenChar(r.charAt(e))) e++;
+                if (e == 0) return null;
+                value = r.substring(0, e);
+                r = r.substring(e);
+            }
+            String old = params.put(key, value);
+            if (old != null && !old.equals(value)) return null; // Go allows a repeat only with the same value
+            rest = r;
+        }
+    }
+
+    private static boolean token(String s) {
+        return !s.isEmpty() && s.chars().allMatch(c -> tokenChar((char) c));
+    }
+
+    private static boolean tokenChar(char c) {
+        return c > 0x20 && c < 0x7f && "()<>@,;:\\\"/[]?=".indexOf(c) < 0;
+    }
+
+    private static String trimLeft(String s) {
+        int i = 0;
+        while (i < s.length() && (Character.isWhitespace(s.charAt(i)) || Character.isSpaceChar(s.charAt(i))
+                || s.charAt(i) == '\u0085')) i++;
+        return s.substring(i);
     }
 
     /**

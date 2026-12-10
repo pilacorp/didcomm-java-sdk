@@ -146,8 +146,8 @@ public final class Contract {
         List<byte[]> words = List.of(
                 Abi.addressWord(req.issuerAddress),
                 Abi.uintWord(req.didType),
-                Abi.bytes32Word(req.docHash),
-                Abi.bytes32Word(req.capId),
+                Abi.bytes32Word("docHash", req.docHash),
+                Abi.bytes32Word("capId", req.capId),
                 Abi.uintWord(req.issuerSig.v.intValue()),
                 Abi.uintWord(req.issuerSig.r),
                 Abi.uintWord(req.issuerSig.s));
@@ -181,8 +181,8 @@ public final class Contract {
         }
         List<byte[]> words = List.of(
                 Abi.addressWord(req.didAddress),
-                Abi.bytes32Word(req.docHash),
-                Abi.bytes32Word(req.capId),
+                Abi.bytes32Word("docHash", req.docHash),
+                Abi.bytes32Word("capId", req.capId),
                 Abi.uintWord(req.issuerSig.v.intValue()),
                 Abi.uintWord(req.issuerSig.r),
                 Abi.uintWord(req.issuerSig.s));
@@ -215,7 +215,7 @@ public final class Contract {
             throw new Exception("invalid request: " + e.getMessage(), e);
         }
         byte[] data = Abi.encodeHeadTail(SET_HASH_BY_ISSUER_SELECTOR,
-                List.of(Abi.addressWord(req.didAddress), Abi.bytes32Word(req.docHash)));
+                List.of(Abi.addressWord(req.didAddress), Abi.bytes32Word("docHash", req.docHash)));
         return LegacyTx.sign(contractAddress, data, req.nonce, gasLimit, gasPrice, chainId, txSigner);
     }
 
