@@ -56,18 +56,20 @@ public final class HttpTransport implements DidResolver.Transport {
     }
 
     private static boolean httpsWithHost(URI u) {
-        return "https".equalsIgnoreCase(u.getScheme()) && u.getHost() != null && u.getRawUserInfo() == null;
+        return com.pila.credential.digitalcredential.internal.Uris.parts(u).fetchable(false);
     }
 
-    private static int port(URI u) {
-        return u.getPort() >= 0 ? u.getPort() : 443;
+    private static String port(URI u) {
+        return com.pila.credential.digitalcredential.internal.Uris.parts(u).portOrDefault();
     }
 
     private void guard(URI uri) throws IOException {
         if (!httpsWithHost(uri)) {
             throw new Failure(Kind.REDIRECT_TARGET_NOT_ALLOWED, "redirect target is not https with a host");
         }
-        if (!uri.getHost().equalsIgnoreCase(origin.getHost()) || port(uri) != port(origin)) {
+        String h1 = com.pila.credential.digitalcredential.internal.Uris.parts(uri).host();
+        String h2 = com.pila.credential.digitalcredential.internal.Uris.parts(origin).host();
+        if (!h1.equalsIgnoreCase(h2) || !port(uri).equals(port(origin))) {
             throw new Failure(Kind.REDIRECT_NOT_ALLOWED, "redirect leaves the endpoint's origin");
         }
     }

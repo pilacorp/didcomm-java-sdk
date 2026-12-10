@@ -2,16 +2,13 @@ package com.pila.didcomm;
 
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pila.credential.common.util.Base64Url;
+import com.pila.credential.common.util.GoJson;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.util.Arrays;
@@ -22,22 +19,22 @@ import java.util.Map;
 public final class Decryptor {
     private Decryptor() {}
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final List<String> NAMES = List.of("protected", "iv", "ciphertext", "tag");
 
     /**
-     * Opens the envelope with the shared secret (Go {@code didcomm.DecryptJWE}); {@code protected} is ignored.
-     * Go's second attempt for "old" messages is not ported: it repeats the first one and always fails.
-     * Go returns the plaintext bytes unchanged; a Java String cannot hold invalid UTF-8, so a plaintext that is
-     * not UTF-8 is refused instead of being rewritten with U+FFFD.
+     * Opens the envelope with the shared secret (Go {@code didcomm.DecryptJWE}) and returns the raw plaintext
+     * bytes unchanged; {@code protected} is ignored. Go's second attempt for "old" messages (retrying with
+     * {@code sharedKey[:16]} as the GCM authentication tag) is not ported because an unauthenticated fixed prefix
+     * of the key can never match a valid AES-GCM tag unless forged.
      *
      * @throws IllegalArgumentException on a malformed envelope, a bad key or a failed authentication
      */
-    public static String decrypt(String jweStr, byte[] sharedKey) {
+    public static byte[] decryptBytes(String jweStr, byte[] sharedKey) {
         // Go json.Unmarshal into struct{Protected, IV, Ciphertext, Tag string}: keys match exactly, else
-        // case-folded (the long s and Kelvin sign fold too), the last match wins, null leaves a member empty.
+        // case-folded (the long s and Kelvin sign fold too; dotless/dotted I do not), the last match wins,
+        // null leaves a member empty, and a leading UTF-8 BOM is refused.
         Map<String, String> got = new HashMap<>();
-        try (JsonParser p = MAPPER.getFactory().createParser(jweStr)) {
+        try (JsonParser p = GoJson.createParser(jweStr.getBytes(StandardCharsets.UTF_8))) {
             if (p.nextToken() != JsonToken.START_OBJECT) {
                 throw new IllegalArgumentException("unmarshal error: not a JSON object");
             }
@@ -69,12 +66,21 @@ public final class Decryptor {
             cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(sharedKey, "AES"), new GCMParameterSpec(128, iv));
             byte[] sealed = Arrays.copyOf(ciphertext, ciphertext.length + tag.length);
             System.arraycopy(tag, 0, sealed, ciphertext.length, tag.length);
-            return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(cipher.doFinal(sealed))).toString();
-        } catch (GeneralSecurityException | CharacterCodingException e) {
+            return cipher.doFinal(sealed);
+        } catch (GeneralSecurityException e) {
             throw new IllegalArgumentException("decryption failed: " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * Opens the envelope with the shared secret (Go {@code didcomm.DecryptJWE}) and decodes the plaintext as UTF-8
+     * (malformed sequences become U+FFFD, since a Java {@code String} holds UTF-16 code units rather than raw bytes);
+     * use {@link #decryptBytes(String, byte[])} for arbitrary binary plaintexts.
+     *
+     * @throws IllegalArgumentException on a malformed envelope, a bad key or a failed authentication
+     */
+    public static String decrypt(String jweStr, byte[] sharedKey) {
+        return new String(decryptBytes(jweStr, sharedKey), StandardCharsets.UTF_8);
     }
 
     /** encoding/json's field choice: the exact name, else the one the key case-folds to. */
@@ -82,9 +88,8 @@ public final class Decryptor {
         if (NAMES.contains(key)) {
             return key;
         }
-        String folded = key.replace('ſ', 's').replace('K', 'k');
         for (String name : NAMES) {
-            if (name.equalsIgnoreCase(folded)) {
+            if (GoJson.equalFold(name, key)) {
                 return name;
             }
         }

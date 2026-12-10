@@ -56,7 +56,7 @@ public final class CredentialStatus {
         // Go json.Unmarshal's into model.go's structs: keys match exactly else case-folded (last match wins, null
         // leaves a member as it was), a member of the wrong type is an error (never "not revoked").
         Map<String, String> got = new HashMap<>();
-        try (JsonParser p = MAPPER.getFactory().createParser(body)) {
+        try (JsonParser p = com.pila.credential.common.util.GoJson.createParser(body)) {
             p.nextToken();
             decode(p, RESPONSE, "", got);
             if (p.nextToken() != null) {
@@ -118,14 +118,13 @@ public final class CredentialStatus {
         }
     }
 
-    /** encoding/json: the exact field name, else the one that case-folds to it (the sharp s and Kelvin sign fold too). */
+    /** encoding/json: the exact field name, else the one that case-folds to it (the sharp s and Kelvin sign fold too, dotless/dotted I do not). */
     private static String field(Map<String, Object> spec, String key) {
         if (spec.containsKey(key)) {
             return key;
         }
-        String folded = key.replace('\u017f', 's').replace('\u212a', 'k');
         for (String name : spec.keySet()) {
-            if (name.equalsIgnoreCase(folded)) {
+            if (com.pila.credential.common.util.GoJson.equalFold(name, key)) {
                 return name;
             }
         }

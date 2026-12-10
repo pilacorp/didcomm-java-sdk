@@ -155,11 +155,18 @@ public final class BoundedHttp {
 
     /**
      * What Go's net/http does with {@code user:pass@} in a URL: an "Authorization: Basic ..." value (the JDK client
-     * drops the userinfo), or null when there is none.
+     * drops the userinfo), or null when there is none. When userinfo has no colon ({@code user@} or {@code @}), Go's
+     * {@code SetBasicAuth(username, password)} appends {@code ":"} (empty password).
      */
     public static String basicAuth(URI uri) {
         String info = uri.getUserInfo(); // percent-decoded, like url.Userinfo
-        return info == null ? null : "Basic " + java.util.Base64.getEncoder()
+        if (info == null) {
+            return null;
+        }
+        if (info.indexOf(':') < 0) {
+            info = info + ":";
+        }
+        return "Basic " + java.util.Base64.getEncoder()
                 .encodeToString(info.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
@@ -172,7 +179,7 @@ public final class BoundedHttp {
         if (v == null) return null;
         int semi = v.indexOf(';');
         String base = semi < 0 ? v : v.substring(0, semi);
-        String type = base.toLowerCase(java.util.Locale.ROOT).strip();
+        String type = trimSpace(base.toLowerCase(java.util.Locale.ROOT));
         int slash = type.indexOf('/');
         if (slash < 0 ? !token(type) : !(token(type.substring(0, slash)) && token(type.substring(slash + 1)))) return null;
         String rest = semi < 0 ? "" : v.substring(semi);
@@ -187,27 +194,28 @@ public final class BoundedHttp {
             String key = r.substring(0, k).toLowerCase(java.util.Locale.ROOT);
             r = trimLeft(r.substring(k));
             if (key.isEmpty() || r.isEmpty() || r.charAt(0) != '=') {
-                // a lone ";" (trailing semicolons) ends the list, anything else is an error
-                return key.isEmpty() && rest.substring(1).isBlank() ? type : null;
+                // Go: strings.TrimSpace(rest) == ";" (one trailing semicolon only; ";;" is an error)
+                return key.isEmpty() && trimSpace(rest).equals(";") ? type : null;
             }
             r = trimLeft(r.substring(1));
             String value;
             if (!r.isEmpty() && r.charAt(0) == '"') {
                 StringBuilder b = new StringBuilder();
                 int i = 1;
-                boolean literal = false;
                 for (; i < r.length(); i++) {
                     char c = r.charAt(i);
-                    if (literal) {
-                        b.append(c);
-                        literal = false;
-                    } else if (c == '"') {
+                    if (c == '"') {
                         break;
-                    } else if (c == '\\') {
-                        literal = true;
-                    } else if (c != '\r' && c != '\n') {
-                        b.append(c);
                     }
+                    // Go consumeValue: a backslash only escapes RFC 2045 tspecials; otherwise it is literal (MSIE rule)
+                    if (c == '\\' && i + 1 < r.length() && tspecial(r.charAt(i + 1))) {
+                        b.append(r.charAt(++i));
+                        continue;
+                    }
+                    if (c == '\r' || c == '\n') {
+                        return null;
+                    }
+                    b.append(c);
                 }
                 if (i >= r.length()) return null; // unterminated quote
                 value = b.toString();
@@ -229,15 +237,30 @@ public final class BoundedHttp {
         return !s.isEmpty() && s.chars().allMatch(c -> tokenChar((char) c));
     }
 
+    private static boolean tspecial(char c) {
+        return c < 0x80 && "()<>@,;:\\\"/[]?=".indexOf(c) >= 0;
+    }
+
     private static boolean tokenChar(char c) {
-        return c > 0x20 && c < 0x7f && "()<>@,;:\\\"/[]?=".indexOf(c) < 0;
+        return c > 0x20 && c < 0x7f && !tspecial(c);
+    }
+
+    private static boolean goSpace(char c) {
+        return Character.isWhitespace(c) || Character.isSpaceChar(c) || c == '\u0085';
     }
 
     private static String trimLeft(String s) {
         int i = 0;
-        while (i < s.length() && (Character.isWhitespace(s.charAt(i)) || Character.isSpaceChar(s.charAt(i))
-                || s.charAt(i) == '\u0085')) i++;
+        while (i < s.length() && goSpace(s.charAt(i))) i++;
         return s.substring(i);
+    }
+
+    private static String trimSpace(String s) {
+        int i = 0;
+        int j = s.length();
+        while (i < j && goSpace(s.charAt(i))) i++;
+        while (j > i && goSpace(s.charAt(j - 1))) j--;
+        return s.substring(i, j);
     }
 
     /**

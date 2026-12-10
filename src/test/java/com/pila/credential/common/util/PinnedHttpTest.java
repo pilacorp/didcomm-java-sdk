@@ -140,16 +140,24 @@ class PinnedHttpTest {
         return read(r);
     }
 
-    /** Go net/http: a chunk size is hex digits only, Content-Length is one plain number. */
+    /** Go net/http: a chunk size is 1..16 hex digits (CRLF required), Content-Length is one plain number. */
     @Test
     void framingIsAsStrictAsGo() throws Exception {
         String head = "HTTP/1.1 200 OK\r\nConnection: close\r\n";
         assertEquals("abc", served(head + "Transfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n"));
         assertEquals("abc", served(head + "Transfer-Encoding: chunked\r\n\r\n3;ext=1\r\nabc\r\n0\r\n\r\n"));
-        for (String size : new String[] {"-5", "-1", "+7", "0x3", " 3", "", "1234567890123456"}) { // was: unchecked or accepted
+        assertEquals("abc", served(head + "Transfer-Encoding: chunked\r\n\r\n0000000000000003\r\nabc\r\n0\r\n\r\n")); // 16 hex digits ok in Go parseHexUint
+        for (String size : new String[] {"-5", "-1", "+7", "0x3", " 3", "", "00000000000000003"}) { // 17 hex digits refused
             assertThrows(java.io.IOException.class,
                     () -> served(head + "Transfer-Encoding: chunked\r\n\r\n" + size + "\r\nabc\r\n0\r\n\r\n"), size);
         }
+        // bare LF on chunk header line and missing CRLF after chunk data are refused by Go readChunkLine / checkEnd
+        assertThrows(java.io.IOException.class,
+                () -> served(head + "Transfer-Encoding: chunked\r\n\r\n3\nabc\r\n0\r\n\r\n"));
+        assertThrows(java.io.IOException.class,
+                () -> served(head + "Transfer-Encoding: chunked\r\n\r\n3\r\nabc\n0\r\n\r\n"));
+        assertThrows(java.io.IOException.class,
+                () -> served(head + "Transfer-Encoding: chunked\r\n\r\n3\r\nabcXX0\r\n\r\n"));
         assertEquals("abc", served(head + "Content-Length: 3\r\nContent-Length: 3\r\n\r\nabc")); // equal values are one
         for (String cl : new String[] {"Content-Length: 5, 6\r\n", "Content-Length: +2\r\n", "Content-Length: -1\r\n",
             "Content-Length: 2\r\nContent-Length: 7\r\n", "Content-Length: x\r\n"}) { // was: read to EOF or truncated
@@ -185,9 +193,14 @@ class PinnedHttpTest {
         assertEquals("application/json", BoundedHttp.mediaType("APPLICATION/JSON ; charset=utf-8"));
         assertEquals("application/json", BoundedHttp.mediaType("application/json; a=1; a=1"));
         assertEquals("application/json", BoundedHttp.mediaType("application/json; a=\"x y\";"));
+        assertEquals("application/json", BoundedHttp.mediaType("application/json; a=\"b\\qc\"; a=\"b\\qc\""));
+        assertEquals("application/json", BoundedHttp.mediaType("application/json; a=\"b\\\"c\"; a=\"b\\\"c\""));
+        assertEquals("application/json", BoundedHttp.mediaType("application/json\u00a0"));
+        assertEquals("application/json", BoundedHttp.mediaType("application/json; a=1\u00a0"));
         assertEquals("application/jwk+json", BoundedHttp.mediaType("application/jw\u212A+json")); // Go lower-cases U+212A to k
         for (String bad : new String[] {"", "application/json; charset", "application/json; a=1; a=2", "application/json;;",
-            "text/html, x", "application/json; a=\"x", "application/js\u00f6n", "application/json; a=", "/json"}) {
+            "text/html, x", "application/json; a=\"x", "application/js\u00f6n", "application/json; a=", "/json",
+            "application/json; a=\"b\\qc\"; a=\"bqc\"", "application/json; a=\"b\rc\"", "application/json; a=\"b\nc\""}) {
             assertNull(BoundedHttp.mediaType(bad), bad);
         }
     }

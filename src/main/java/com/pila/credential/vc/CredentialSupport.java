@@ -150,7 +150,8 @@ final class CredentialSupport {
         }
         Object schemas = m.get("credentialSchema");
         List<Object> list = schemas instanceof List<?> l ? new ArrayList<>(l) : List.of(schemas);
-        Object instance = MAPPER.readValue(MAPPER.writeValueAsBytes(m), Object.class);
+        Object instance = com.pila.credential.common.util.GoJson.parseObject(
+                com.pila.credential.common.util.GoJson.marshal(m));
         for (Object schema : list) {
             if (!(schema instanceof Map<?, ?> sm) || sm.get("id") == null) {
                 throw new CredentialException(Code.SCHEMA_VALIDATION, "credentialSchema.id is required");

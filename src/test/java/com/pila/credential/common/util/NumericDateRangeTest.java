@@ -41,6 +41,10 @@ class NumericDateRangeTest {
         }
         assertThrows(Exception.class, () -> Vcdm.numericClaim(Map.of("iat", 1e19), "iat"));
         assertEquals(5L, Vcdm.numericClaim(Map.of("iat", 5), "iat"));
-        assertEquals(Instant.MAX.getEpochSecond(), Vcdm.instantOf(Long.MAX_VALUE).getEpochSecond());
+        assertEquals(Instant.MAX.getEpochSecond(), Vcdm.instantOf(Long.MAX_VALUE - 62135596800L).getEpochSecond());
+        // Above maxUnix = MaxInt64 - 62135596800, Go's time.Unix wraps past MaxInt64 to the negative side: exp is expired, nbf is ok
+        assertEquals(Instant.MIN.getEpochSecond(), Vcdm.instantOf(Long.MAX_VALUE).getEpochSecond());
+        assertThrows(Exception.class, () -> Vcdm.checkTimeClaims(Map.of("exp", 9223372036854774000.0), 0));
+        assertDoesNotThrow(() -> Vcdm.checkTimeClaims(Map.of("nbf", 9223372036854774000.0), 0));
     }
 }

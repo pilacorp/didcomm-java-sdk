@@ -277,25 +277,7 @@ public class JWTVerifier {
      * does not.
      */
     static boolean equalFold(String a, String b) {
-        int[] x = a.codePoints().toArray();
-        int[] y = b.codePoints().toArray();
-        if (x.length != y.length) {
-            return false;
-        }
-        for (int i = 0; i < x.length; i++) {
-            if (x[i] != y[i] && (!foldable(x[i]) || !foldable(y[i]) || fold(x[i]) != fold(y[i]))) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static boolean foldable(int cp) {
-        return cp != 0x130 && cp != 0x131;
-    }
-
-    private static int fold(int cp) {
-        return Character.toLowerCase(Character.toUpperCase(cp));
+        return com.pila.credential.common.util.GoJson.equalFold(a, b);
     }
 
     private static String didFromClaim(Object v) {
@@ -340,10 +322,8 @@ public class JWTVerifier {
         } catch (IllegalArgumentException e) {
             throw new Exception("invalid JWT segment: " + e.getMessage(), e);
         }
-        // As Go's Unmarshal into a map: no byte order mark or other encoding, and the literal null is empty.
-        Map<String, Object> map = MAPPER.readValue(new String(bytes, StandardCharsets.UTF_8),
-                new TypeReference<Map<String, Object>>() {
-                });
+        // As Go's Unmarshal into a map: no byte order mark or other encoding, finite float64 numbers only, and the literal null is empty.
+        Map<String, Object> map = com.pila.credential.common.util.GoJson.parseObject(bytes);
         return map != null ? map : Map.of();
     }
 

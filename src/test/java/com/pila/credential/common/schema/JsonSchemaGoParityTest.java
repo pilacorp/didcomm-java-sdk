@@ -25,6 +25,34 @@ class JsonSchemaGoParityTest {
         assertFalse(valid("{\"uniqueItems\":true}", "[1,1.0]"));
         assertTrue(valid("{\"uniqueItems\":true}", "[1,\"1\",true]"));
         assertTrue(valid("{\"const\":12345678901234567890}", "12345678901234567891")); // both are one float64
+        // gojsonschema marshalWithoutNumber writes -0.0 as "-0" and 0.0 as "0", so -0 != 0 in const/enum/uniqueItems
+        assertFalse(JsonSchemaValidator.validate("{\"const\":0}".getBytes(StandardCharsets.UTF_8), -0.0d).isEmpty());
+        assertFalse(JsonSchemaValidator.validate("{\"const\":-0}".getBytes(StandardCharsets.UTF_8), 0).isEmpty());
+        assertTrue(JsonSchemaValidator.validate("{\"const\":-0}".getBytes(StandardCharsets.UTF_8), -0.0d).isEmpty());
+        assertFalse(JsonSchemaValidator.validate("{\"enum\":[0]}".getBytes(StandardCharsets.UTF_8), -0.0d).isEmpty());
+    }
+
+    @Test
+    void fragmentDoesNotCompileUnreachedSiblingPatternsAndDraftRulesMatchGo() throws Exception {
+        byte[] fragDoc = "{\"definitions\":{\"good\":{\"type\":\"string\"},\"bad\":{\"pattern\":\"(\"}}}"
+                .getBytes(StandardCharsets.UTF_8);
+        assertEquals(0, JsonSchemaValidator.validate(fragDoc, "/definitions/good", "s").size());
+        assertThrows(Exception.class, () -> JsonSchemaValidator.validate(fragDoc, "/definitions/bad", "s"));
+        // Hybrid (no $schema) and draft-04 boolean exclusiveMinimum/exclusiveMaximum
+        assertFalse(valid("{\"minimum\":5,\"exclusiveMinimum\":true}", "5"));
+        assertTrue(valid("{\"minimum\":5,\"exclusiveMinimum\":true}", "6"));
+        assertTrue(valid("{\"minimum\":5,\"exclusiveMinimum\":false}", "5"));
+        assertFalse(valid("{\"maximum\":5,\"exclusiveMaximum\":true}", "5"));
+        assertThrows(Exception.class, () -> valid("{\"exclusiveMinimum\":true}", "5"));
+        // Draft-04 ignores draft-06/07 keywords (const, contains, propertyNames, if/then/else) and refuses boolean schemas
+        String d4 = "\"$schema\":\"http://json-schema.org/draft-04/schema#\",";
+        assertTrue(valid("{" + d4 + "\"const\":1}", "2"));
+        assertTrue(valid("{" + d4 + "\"contains\":{\"type\":\"string\"}}", "[1]"));
+        assertTrue(valid("{" + d4 + "\"propertyNames\":{\"minLength\":5}}", "{\"a\":1}"));
+        assertTrue(valid("{" + d4 + "\"if\":{\"type\":\"number\"},\"then\":{\"minimum\":10}}", "1"));
+        assertThrows(Exception.class, () -> valid("{" + d4 + "\"properties\":{\"a\":false}}", "{\"a\":1}"));
+        // Draft-07 refuses boolean exclusiveMinimum
+        assertThrows(Exception.class, () -> valid("{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"minimum\":5,\"exclusiveMinimum\":true}", "6"));
     }
 
     @Test

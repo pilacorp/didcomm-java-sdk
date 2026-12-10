@@ -32,10 +32,11 @@ import java.util.concurrent.TimeUnit;
 /**
  * One HTTP/1.1 GET that connects to an address it has checked itself, closing the DNS-rebinding window of
  * {@code java.net.http.HttpClient} (which resolves again on connect). Go checks the dialed address in
- * {@code Dialer.Control}; this does the same: it resolves the host once, refuses the request if any answer is
- * not globally reachable, and connects to that very {@link InetAddress}. For https the TLS socket is layered
- * over it with the real host name, so SNI and certificate host-name checks are unchanged. No proxy is used.
- * The deadline covers connect, handshake, headers and the body; the caller closes the reply.
+ * {@code Dialer.Control}; this does the same: it resolves the host once, dials the allowed addresses in turn
+ * (refusing only when no resolved address is globally reachable), and connects to that very {@link InetAddress}.
+ * For https the TLS socket is layered over it with the real host name, so SNI and certificate host-name checks
+ * are unchanged. No proxy is used. The deadline covers connect, handshake, headers and the body; the caller
+ * closes the reply.
  */
 public final class PinnedHttp {
     private static final int MAX_HEAD_BYTES = 64 * 1024;
@@ -46,6 +47,11 @@ public final class PinnedHttp {
 
     public static Reply open(URI uri, Map<String, String> headers, long deadline) throws IOException {
         return open(uri, headers, deadline, RemoteContextLoader::isPublic);
+    }
+
+    /** Same as {@link #open}, without the public-address filter (for callers whose default client allows private hosts). */
+    public static Reply openUnchecked(URI uri, Map<String, String> headers, long deadline) throws IOException {
+        return open(uri, headers, deadline, a -> true);
     }
 
     /** @param allowed decides which resolved addresses may be dialed (tests allow loopback). */
@@ -238,25 +244,62 @@ public final class PinnedHttp {
     }
 
     private static final class Chunked extends InputStream {
+        private static final int MAX_CHUNK_LINE = 4096;
         private final InputStream in;
-        private long left;
+        private long left; // unsigned 64-bit chunk length
+        private boolean checkEnd;
         private boolean done;
+        private long excess;
 
         Chunked(InputStream in) {
             this.in = in;
         }
 
+        private String readChunkLine() throws IOException {
+            ByteArrayOutputStream b = new ByteArrayOutputStream();
+            for (int c; (c = in.read()) != '\n'; ) {
+                if (c < 0) throw new EOFException("unexpected EOF in chunked line");
+                if (c == '\r') {
+                    int next = in.read();
+                    if (next < 0) throw new EOFException("unexpected EOF in chunked line");
+                    if (next != '\n') throw new IOException("invalid CR in chunked line");
+                    if (b.size() >= MAX_CHUNK_LINE) throw new IOException("chunked header line too long");
+                    return b.toString(StandardCharsets.ISO_8859_1);
+                }
+                if (b.size() >= MAX_CHUNK_LINE) throw new IOException("chunked header line too long");
+                b.write(c);
+            }
+            throw new IOException("chunked line ends with bare LF");
+        }
+
+        private void readChunkFooter() throws IOException {
+            int cr = in.read();
+            int lf = cr < 0 ? -1 : in.read();
+            if (cr < 0 || lf < 0) throw new EOFException("unexpected EOF in chunked footer");
+            if (cr != '\r' || lf != '\n') throw new IOException("malformed chunked encoding");
+        }
+
         private boolean next() throws IOException {
             if (done) return false;
             if (left == 0) {
-                String size = readLine(in, new int[] {0});
-                if (size.isEmpty()) size = readLine(in, new int[] {0}); // CRLF after the previous chunk
-                int semi = size.indexOf(';');
-                String hex = semi >= 0 ? size.substring(0, semi) : size.replaceAll("[ \\t]+$", "");
-                if (!hex.matches("[0-9a-fA-F]{1,15}")) { // Go: hex digits only, no sign, no space, at most 64 bits
+                if (checkEnd) {
+                    readChunkFooter();
+                    checkEnd = false;
+                }
+                String line = readChunkLine();
+                excess += line.length() + 2L;
+                int end = line.length();
+                while (end > 0 && (line.charAt(end - 1) == ' ' || line.charAt(end - 1) == '\t')) end--;
+                String trimmed = line.substring(0, end);
+                int semi = trimmed.indexOf(';');
+                String hex = semi >= 0 ? trimmed.substring(0, semi) : trimmed;
+                if (!hex.matches("[0-9a-fA-F]{1,16}")) { // Go parseHexUint: 1..16 hex digits (uint64)
                     throw new IOException("malformed chunk size");
                 }
-                left = Long.parseLong(hex, 16);
+                left = Long.parseUnsignedLong(hex, 16);
+                long allowance = left < 0 || left > (Long.MAX_VALUE - 16) / 2 ? Long.MAX_VALUE : 16 + 2 * left;
+                excess = Math.max(0L, excess - allowance);
+                if (excess > 16 * 1024) throw new IOException("chunked encoding contains too much non-data");
                 if (left == 0) {
                     done = true;
                     return false;
@@ -271,15 +314,18 @@ public final class PinnedHttp {
             int c = in.read();
             if (c < 0) throw new EOFException("truncated chunk");
             left--;
+            if (left == 0) checkEnd = true;
             return c;
         }
 
         @Override
         public int read(byte[] b, int off, int len) throws IOException {
             if (!next()) return -1;
-            int n = in.read(b, off, (int) Math.min(len, left));
+            int max = Long.compareUnsigned(left, len) < 0 ? (int) left : len;
+            int n = in.read(b, off, max);
             if (n < 0) throw new EOFException("truncated chunk");
             left -= n;
+            if (left == 0) checkEnd = true;
             return n;
         }
     }

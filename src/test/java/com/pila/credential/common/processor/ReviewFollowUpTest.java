@@ -140,6 +140,9 @@ class ReviewFollowUpTest {
         assertEquals("1e+23", com.pila.credential.didv2.Rfc8785.numberToJson(1e23));
         assertEquals("1e+23", Processor.goFloatV(1e23));
         assertEquals("5e-324", com.pila.credential.didv2.Rfc8785.numberToJson(Double.MIN_VALUE));
+        // JDK 17 Double.toString gives -3.5513726707168345E25 here (17 digits, round-trips, not closest); Go gives ...6e+25
+        assertEquals("-3.5513726707168346e+25", Processor.goFloatV(Double.longBitsToDouble(0xc53d6052fb81bd5aL)));
+        assertEquals("7.120236347223045e-307", Processor.goFloatV(Double.longBitsToDouble(0x0060000000000000L)));
         java.util.Random rnd = new java.util.Random(7);
         for (int i = 0; i < 20000; i++) {
             double a = i < 2046 ? Math.scalb(1.0, i - 1022) : Math.abs(Double.longBitsToDouble(rnd.nextLong()));
@@ -221,15 +224,55 @@ class ReviewFollowUpTest {
         assertEquals(p + "[2,{\\\"a\\\":1,\\\"b\\\":2}]\"" + rdfJson, canonJson("\" [ 2.0 , {\\\"b\\\":2,\\\"a\\\":1} ] \""));
     }
 
-    /** Go json.Unmarshal refuses a number float64 cannot hold; Jackson made it Infinity, then the string "Infinity". */
+    /** Go json.Unmarshal refuses a number float64 cannot hold, a UTF-8 BOM, and UTF-16/32; GoJson.marshal formats >2^53 as float64. */
     @Test
-    void goJsonRefusesNumbersOutOfFloat64Range() {
-        for (String bad : new String[] {"{\"name\":1e400}", "{\"a\":[2e999]}", "{\"a\":-1e400}", "{\"a\":1" + "0".repeat(400) + "}"}) {
+    void goJsonRefusesNumbersOutOfFloat64Range() throws Exception {
+        for (String bad : new String[] {"{\"name\":1e400}", "{\"a\":[2e999]}", "{\"a\":-1e400}", "{\"a\":1" + "0".repeat(400) + "}",
+            "\uFEFF{\"a\":1}"}) {
             assertThrows(java.io.IOException.class, () -> com.pila.credential.common.util.GoJson
                     .parseObject(bad.getBytes(StandardCharsets.UTF_8)), bad);
         }
+        assertThrows(java.io.IOException.class, () -> com.pila.credential.common.util.GoJson
+                .parseObject("{\"a\":1}".getBytes(StandardCharsets.UTF_16BE)));
         assertDoesNotThrow(() -> com.pila.credential.common.util.GoJson
                 .parseObject("{\"a\":1e308,\"b\":1e-400}".getBytes(StandardCharsets.UTF_8)));
+        // GoJson.marshal writes parsed big integers via Go's float64 representation
+        Map<String, Object> big = com.pila.credential.common.util.GoJson
+                .parseObject("{\"n\":12345678901234567891}".getBytes(StandardCharsets.UTF_8));
+        assertEquals("{\"n\":12345678901234567000}",
+                new String(com.pila.credential.common.util.GoJson.marshal(big), StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void round2ReviewRegressions() throws Exception {
+        // Basic auth with username-only and empty userinfo appends ':' like Go's SetBasicAuth
+        assertEquals("Basic YWxpY2U6", com.pila.credential.common.util.BoundedHttp.basicAuth(java.net.URI.create("http://alice@host/")));
+        assertEquals("Basic Og==", com.pila.credential.common.util.BoundedHttp.basicAuth(java.net.URI.create("http://@host/")));
+        assertEquals("Basic YWxpY2U6czNjcmV0", com.pila.credential.common.util.BoundedHttp.basicAuth(java.net.URI.create("http://alice:s3cret@host/")));
+        // Underscore hostnames accepted by RemoteContextLoader scheme check and HttpTransport constructor
+        assertDoesNotThrow(() -> new com.pila.credential.digitalcredential.didresolver.HttpTransport("https://my_host.example/1.0/identifiers"));
+        var addrErr = assertThrows(JsonLdLimitException.class,
+                () -> RemoteContextLoader.current().load("http://my_host.example/ctx.json"));
+        assertNotEquals(JsonLdLimitException.Kind.SCHEME, addrErr.kind());
+        // CredentialStatus: dotless i ('ı') and dotted I ('İ') do NOT fold to 'i', and UTF-8 BOM fails closed
+        byte[] bitSet = com.pila.credential.common.util.Gzip.compress(new byte[] {1});
+        String revokedB64 = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bitSet);
+        String clearB64 = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+                com.pila.credential.common.util.Gzip.compress(new byte[] {0}));
+        String dotlessBody = "{\"data\":{\"credentialSubject\":{\"statusPurpose\":\"revocation\",\"encodedList\":\""
+                + revokedB64 + "\",\"encodedL\u0131st\":\"" + clearB64 + "\"}}}";
+        assertTrue(com.pila.credential.common.credentialstatus.CredentialStatus.fetchAndCheckRevocation(
+                "http://status.example/1", 0, u -> dotlessBody.getBytes(StandardCharsets.UTF_8)));
+        assertThrows(Exception.class, () -> com.pila.credential.common.credentialstatus.CredentialStatus.fetchAndCheckRevocation(
+                "http://status.example/1", 0, u -> ("\uFEFF" + dotlessBody).getBytes(StandardCharsets.UTF_8)));
+        // JWTVerifier.verifyJWT refuses 1e400 (non-float64 number) and leading BOM in JWT segments
+        var b64 = java.util.Base64.getUrlEncoder().withoutPadding();
+        String hdr = b64.encodeToString("{\"alg\":\"ES256K\",\"kid\":\"did:x:1#k1\",\"typ\":\"vc+jwt\"}".getBytes(StandardCharsets.UTF_8));
+        String badBody = b64.encodeToString("{\"iss\":\"did:x:1\",\"x\":1e400}".getBytes(StandardCharsets.UTF_8));
+        var verifier = new com.pila.credential.common.jwt.JWTVerifier(did -> {
+            throw new AssertionError("resolver must not be reached when payload fails GoJson decode");
+        });
+        assertThrows(Exception.class, () -> verifier.verifyJWT(hdr + "." + badBody + ".AAAA"));
     }
 
     /** Go decodes an invalid UTF-8 byte inside a string as U+FFFD, one per byte; "-0" is float64 negative zero. */
@@ -311,17 +354,21 @@ class ReviewFollowUpTest {
         return doc;
     }
 
-    /** json-gold lowercases a tag (also a context's default) and keeps it; Titanium dropped what it thought ill-formed. */
+    /** json-gold lowercases a tag (also a context's default) and keeps it; proof paths refuse what Titanium would drop, lenient path keeps it. */
     @Test
     void languageTagsAreLowercasedAndNeverDropped() throws Exception {
         String want = "<http://ex.org/s> <http://ex.org/p> \"Hello\"@en-in .\n";
         for (Map<String, Object> d : java.util.List.of(langDoc(null, "EN-IN"), langDoc("EN-IN", null))) {
             assertEquals(want, new String(Processor.canonicalizeDocumentNativeTypes(d), StandardCharsets.UTF_8));
+            assertEquals(want, new String(Processor.canonicalizeDocumentLossless(d), StandardCharsets.UTF_8));
             assertEquals(want, new String(Processor.canonicalizeDocument(d), StandardCharsets.UTF_8));
         }
         for (String bad : new String[] {"sgn-BE-FR", "i-klingon", "", "en-abcdefghi"}) {
             assertThrows(Exception.class, () -> Processor.canonicalizeDocumentNativeTypes(langDoc(null, bad)), bad);
-            assertThrows(Exception.class, () -> Processor.canonicalizeDocument(langDoc(null, bad)), bad);
+            assertThrows(Exception.class, () -> Processor.canonicalizeDocumentLossless(langDoc(null, bad)), bad);
+            String expectedLenient = "<http://ex.org/s> <http://ex.org/p> \"Hello\"@"
+                    + bad.toLowerCase(java.util.Locale.ROOT) + " .\n";
+            assertEquals(expectedLenient, new String(Processor.canonicalizeDocument(langDoc(null, bad)), StandardCharsets.UTF_8), bad);
         }
     }
 

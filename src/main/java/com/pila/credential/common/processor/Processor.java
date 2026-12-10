@@ -86,11 +86,22 @@ public class Processor {
 
             // An @json literal must be written as json-gold writes it (see JsonLdSdProcessor.goJsonLiteral);
             // Titanium re-serialises its numbers itself. Only such a document goes through the expanded form.
+            ContextBudget.rejectDuplicateRemoteContexts(standardizedDoc);
             JsonArray expanded = JsonLd.expand(document).options(options).get();
             // Likewise a language tag: json-gold lowercases it and keeps it, Titanium would drop an ill-formed one.
             if (JsonLdSdProcessor.hasJsonLiteral(expanded) || JsonLdSdProcessor.hasLanguage(expanded)) {
-                document = JsonLdSdProcessor.toDocument(JsonLdSdProcessor.goDoubleLexicals(
-                        new ObjectMapper().readValue(expanded.toString(), Object.class)));
+                Object rewritten = JsonLdSdProcessor.goDoubleLexicals(
+                        new ObjectMapper().readValue(expanded.toString(), Object.class), lossless);
+                if (!lossless && JsonLdSdProcessor.hasIllFormedLanguage(rewritten)) {
+                    // Lenient path (CanonicalizeDocument / Hash): Titanium skips statements with ill-formed tags,
+                    // while json-gold writes the lowercased tag. Preserve them via placeholder tags before toRdf.
+                    Map<String, String> placeholders = new LinkedHashMap<>();
+                    JsonDocument patched = JsonLdSdProcessor.toDocument(
+                            JsonLdSdProcessor.maskIllFormedLanguages(rewritten, placeholders));
+                    var canon = JsonLdLimits.canon(c -> JsonLd.toRdf(patched).options(options).provide(c), placeholders);
+                    return canon.nquads().getBytes(StandardCharsets.UTF_8);
+                }
+                document = JsonLdSdProcessor.toDocument(rewritten);
             }
             JsonDocument rdfInput = document;
 
@@ -176,20 +187,28 @@ public class Processor {
      */
     /**
      * The shortest decimal that round-trips to {@code a} (> 0), like Go's {@code strconv} -1 precision.
-     * {@code Double.toString} is the shortest only from JDK 19 (JDK-4511638: on 17, 1e23 prints as
-     * 9.999999999999999E22) and always prints two digits (5e-324), so fewer digits than it gave are tried here,
-     * nearest first: the answer is the same on every JDK.
+     * Computed directly from the exact IEEE-754 value without {@code Double.toString} (which is shortest only
+     * from JDK 19, JDK-4511638, and on JDK 17 can return a 17-digit non-closest value that still round-trips),
+     * so the digits are identical to Go's on every JDK (including JDK 17).
      */
     public static java.math.BigDecimal shortestDecimal(double a) {
-        java.math.BigDecimal bd = new java.math.BigDecimal(Double.toString(a)).stripTrailingZeros();
         java.math.BigDecimal exact = new java.math.BigDecimal(a);
-        for (int p = 1; p < bd.precision(); p++) {
+        for (int p = 1; ; p++) {
             java.math.BigDecimal r = exact.round(new java.math.MathContext(p, java.math.RoundingMode.HALF_EVEN));
             if (r.doubleValue() == a) {
                 return r.stripTrailingZeros();
             }
+            // At a power-of-two boundary (mantissa == 0) the lower interval is half as wide as the upper one,
+            // so HALF_EVEN can fall just inside the lower neighbor while rounding UP stays in the round-trip interval.
+            java.math.BigDecimal up = exact.round(new java.math.MathContext(p, java.math.RoundingMode.UP));
+            if (up.doubleValue() == a) {
+                return up.stripTrailingZeros();
+            }
+            java.math.BigDecimal down = exact.round(new java.math.MathContext(p, java.math.RoundingMode.DOWN));
+            if (down.doubleValue() == a) {
+                return down.stripTrailingZeros();
+            }
         }
-        return bd;
     }
 
     static String goFloatV(double d) {

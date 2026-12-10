@@ -68,6 +68,7 @@ public final class JsonLdSdProcessor {
             JsonDocument document = toDocument(std);
             JsonLdOptions opts = sdOptions();
             ContextBudget.limitInlineContexts(opts, std);
+            ContextBudget.rejectDuplicateRemoteContexts(std);
             JsonArray expanded = JsonLd.expand(document).options(opts).get();
             List<Object> out = MAPPER.readValue(expanded.toString(), new TypeReference<>() {
             });
@@ -209,11 +210,15 @@ public final class JsonLdSdProcessor {
      * trimmed). In the expanded form, a double value becomes that lexical string, typed {@code xsd:double}
      * unless a term's coercion already gave it a type (then Go's literal keeps that type too).
      */
-    @SuppressWarnings("unchecked")
     static Object goDoubleLexicals(Object node) {
+        return goDoubleLexicals(node, true);
+    }
+
+    @SuppressWarnings("unchecked")
+    static Object goDoubleLexicals(Object node, boolean refuseIllFormedLanguage) {
         if (node instanceof List<?> list) {
             List<Object> out = new ArrayList<>(list.size());
-            for (Object item : list) out.add(goDoubleLexicals(item));
+            for (Object item : list) out.add(goDoubleLexicals(item, refuseIllFormedLanguage));
             return out;
         }
         if (node instanceof Map<?, ?> m) {
@@ -226,12 +231,12 @@ public final class JsonLdSdProcessor {
                 return lit;
             }
             Map<String, Object> out = new java.util.LinkedHashMap<>();
-            for (Map.Entry<?, ?> e : m.entrySet()) out.put((String) e.getKey(), goDoubleLexicals(e.getValue()));
+            for (Map.Entry<?, ?> e : m.entrySet()) out.put((String) e.getKey(), goDoubleLexicals(e.getValue(), refuseIllFormedLanguage));
             if (out.get("@language") instanceof String tag) {
                 // json-gold writes every tag, lowercased (also a context's default language). Titanium drops the
-                // statement of a tag it finds ill-formed, which would leave the claim unsigned: refuse instead.
+                // statement of a tag it finds ill-formed, which would leave the claim unsigned on proof paths.
                 String lower = tag.toLowerCase(java.util.Locale.ROOT);
-                if (!com.apicatalog.jsonld.lang.LanguageTag.isWellFormed(lower)) {
+                if (refuseIllFormedLanguage && !com.apicatalog.jsonld.lang.LanguageTag.isWellFormed(lower)) {
                     throw new IllegalArgumentException("json-ld: language tag \"" + tag
                             + "\" is not well formed and would be dropped, leaving the value unsigned");
                 }
@@ -245,6 +250,44 @@ public final class JsonLdSdProcessor {
             } else if (out.get("@value") instanceof Double d) {
                 out.put("@value", goDoubleLexical(d));
                 out.putIfAbsent("@type", XSD_DOUBLE);
+            }
+            return out;
+        }
+        return node;
+    }
+
+    static boolean hasIllFormedLanguage(Object node) {
+        if (node instanceof List<?> list) {
+            return list.stream().anyMatch(JsonLdSdProcessor::hasIllFormedLanguage);
+        }
+        if (node instanceof Map<?, ?> m) {
+            if (m.get("@language") instanceof String tag
+                    && !com.apicatalog.jsonld.lang.LanguageTag.isWellFormed(tag)) {
+                return true;
+            }
+            return m.values().stream().anyMatch(JsonLdSdProcessor::hasIllFormedLanguage);
+        }
+        return false;
+    }
+
+    /** Replaces ill-formed @language tags with unique well-formed private-use placeholders so Titanium emits the quad. */
+    @SuppressWarnings("unchecked")
+    static Object maskIllFormedLanguages(Object node, Map<String, String> placeholders) {
+        if (node instanceof List<?> list) {
+            List<Object> out = new ArrayList<>(list.size());
+            for (Object item : list) out.add(maskIllFormedLanguages(item, placeholders));
+            return out;
+        }
+        if (node instanceof Map<?, ?> m) {
+            Map<String, Object> out = new java.util.LinkedHashMap<>();
+            for (Map.Entry<?, ?> e : m.entrySet()) {
+                out.put((String) e.getKey(), maskIllFormedLanguages(e.getValue(), placeholders));
+            }
+            if (out.get("@language") instanceof String tag
+                    && !com.apicatalog.jsonld.lang.LanguageTag.isWellFormed(tag)) {
+                String ph = "x-pila" + placeholders.size();
+                placeholders.put(ph, tag);
+                out.put("@language", ph);
             }
             return out;
         }

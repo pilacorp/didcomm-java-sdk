@@ -140,8 +140,18 @@ public final class Vcdm {
         }
     }
 
-    /** Seconds since 1970 as an Instant; a Go time.Time holds far more, so the ends clamp instead of failing. */
+    /** Go {@code time.Unix} wraps internal wall seconds ({@code sec + 62135596800}) past {@code MaxInt64}. */
+    private static final long GO_MAX_UNIX = Long.MAX_VALUE - 62135596800L;
+
+    /**
+     * Seconds since 1970 as an Instant; a Go {@code time.Time} holds far more, so dates within Go's range clamp
+     * to {@link Instant#MIN}/{@link Instant#MAX}, while values above {@code MaxInt64 - 62135596800} wrap to the
+     * negative side just as Go's {@code time.Unix(sec, 0)} does.
+     */
     public static Instant instantOf(long sec) {
+        if (sec > GO_MAX_UNIX) {
+            return Instant.MIN;
+        }
         return Instant.ofEpochSecond(Math.max(Instant.MIN.getEpochSecond(), Math.min(Instant.MAX.getEpochSecond(), sec)));
     }
 

@@ -64,9 +64,13 @@ final class ContextBudget implements DocumentLoader {
         try {
             RemoteContextLoader.Fetched f = RemoteContextLoader.current().load(url.toString());
             if ((bytes += f.raw().length) > MAX_CONTEXT_BYTES_PER_OPERATION) throw overflow();
-            terms.addDocument(MAPPER.readValue(f.raw(), Object.class));
+            Object remoteObj = MAPPER.readValue(f.raw(), Object.class);
+            rejectDuplicateRemoteContexts(remoteObj);
+            terms.addDocument(remoteObj);
             terms.check(MAX_CONTEXT_TERMS);
             return LocalContextDocumentLoader.documentOf(f.documentUrl(), f.raw());
+        } catch (JsonLdError e) {
+            throw e;
         } catch (JsonLdLimitException e) {
             throw new JsonLdError(JsonLdErrorCode.LOADING_DOCUMENT_FAILED, e.getMessage(), e);
         } catch (java.io.IOException e) {
@@ -92,6 +96,72 @@ final class ContextBudget implements DocumentLoader {
         ContextTerms t = ((ContextBudget) opts.getDocumentLoader()).terms;
         t.addDocument(doc);
         t.check(MAX_INLINE_CONTEXT_TERMS);
+    }
+
+    /**
+     * json-gold refuses a {@code @context} array that names the same resolved remote context URL twice
+     * ({@code recursive context inclusion}, {@code context.go:266-271}), while Titanium skips duplicates per
+     * JSON-LD 1.1. Enforced per {@code @context} entry so embedded credentials and sibling nodes with their own
+     * {@code @context} remain valid, just as in json-gold.
+     */
+    static void rejectDuplicateRemoteContexts(Object node) throws JsonLdError {
+        rejectDuplicateRemoteContexts(node, "");
+    }
+
+    private static void rejectDuplicateRemoteContexts(Object node, String base) throws JsonLdError {
+        if (node instanceof List<?> l) {
+            for (Object item : l) rejectDuplicateRemoteContexts(item, base);
+        } else if (node instanceof Map<?, ?> m) {
+            String nextBase = checkLocalContext(m.get("@context"), base);
+            for (Map.Entry<?, ?> e : m.entrySet()) {
+                if (!"@context".equals(String.valueOf(e.getKey()))) {
+                    rejectDuplicateRemoteContexts(e.getValue(), nextBase);
+                }
+            }
+        }
+    }
+
+    private static String checkLocalContext(Object localContext, String activeBase) throws JsonLdError {
+        if (localContext == null) return activeBase;
+        List<?> contexts = localContext instanceof List<?> l ? l : List.of(localContext);
+        Set<String> seen = new HashSet<>();
+        String base = activeBase;
+        for (Object ctx : contexts) {
+            if (ctx == null) {
+                base = "";
+            } else if (ctx instanceof String s) {
+                String resolved = resolveIri(base, s);
+                if (!seen.add(resolved)) {
+                    throw new JsonLdError(JsonLdErrorCode.CONTEXT_OVERFLOW,
+                            "recursive context inclusion: " + resolved);
+                }
+            } else if (ctx instanceof Map<?, ?> cm) {
+                Object inner = cm.get("@context") instanceof Map<?, ?> nested ? nested : cm;
+                if (inner instanceof Map<?, ?> im) {
+                    if (im.containsKey("@base")) {
+                        Object bv = im.get("@base");
+                        if (bv == null) base = "";
+                        else if (bv instanceof String bs) base = resolveIri(base, bs);
+                    }
+                    for (Map.Entry<?, ?> e : im.entrySet()) {
+                        String k = String.valueOf(e.getKey());
+                        if (!k.startsWith("@") && e.getValue() instanceof Map<?, ?> td && td.containsKey("@context")) {
+                            checkLocalContext(td.get("@context"), base);
+                        }
+                    }
+                }
+            }
+        }
+        return base;
+    }
+
+    private static String resolveIri(String base, String rel) {
+        if (base == null || base.isEmpty()) return rel;
+        try {
+            return new URI(base).resolve(rel).toString();
+        } catch (Exception ignored) {
+            return rel;
+        }
     }
 
     /**

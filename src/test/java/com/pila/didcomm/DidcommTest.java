@@ -118,25 +118,30 @@ class DidcommTest {
         assertEquals(TEXT, Decryptor.decrypt(ivPart + "\"ciphertext\":\"" + all + "\"}", KEY));
         assertEquals(TEXT, Decryptor.decrypt(ivPart + "\"ciphertext\":\"" + all + "\",\"tag\":null}", KEY));
         assertEquals(TEXT, Decryptor.decrypt(ivPart + "\"ciphertext\":\"" + head + "\",\"tag\":\"" + rest + "\"}", KEY));
-        // member names fold case (the long s and Kelvin sign too) and the last match wins; null changes nothing
+        // member names fold case (the long s and Kelvin sign too, but NOT dotless/dotted I) and the last match wins; null changes nothing
         assertEquals(TEXT, Decryptor.decrypt("{\"IV\":\"" + iv + "\",\"CipherText\":\"" + ct + "\",\"TAG\":\"" + tag + "\"}", KEY));
         assertEquals(TEXT, Decryptor.decrypt("{\"iv\":\"!!\",\"IV\":\"" + iv + "\",\"ciphertext\":\"" + ct + "\","
                 + "\"tag\":\"" + tag + "\",\"Tag\":null,\"Key\":5}", KEY));
+        assertEquals(TEXT, Decryptor.decrypt("{\"iv\":\"" + iv + "\",\"İV\":\"!!\",\"ıv\":\"!!\",\"ciphertext\":\"" + ct + "\",\"tag\":\"" + tag + "\"}", KEY));
         fails("{\"iv\":\"" + iv + "\",\"IV\":\"!!\",\"ciphertext\":\"" + ct + "\",\"tag\":\"" + tag + "\"}", KEY, "base64url");
         fails("{\"iv\":5}", KEY, "unmarshal error");
+        fails("\uFEFF" + GO_ENVELOPE, KEY, "unmarshal error"); // leading UTF-8 BOM refused like Go
         // RawURLEncoding skips CR and LF
         assertEquals(TEXT, Decryptor.decrypt("{\"iv\":\"akXok9xL\\r\\n1a1mFCC8\",\"ciphertext\":\"" + ct + "\",\"tag\":\"" + tag + "\"}", KEY));
     }
 
-    /** Go returns the plaintext bytes unchanged; Java refuses what a String cannot hold, never U+FFFD. */
+    /** Go returns the plaintext bytes unchanged; decryptBytes returns the exact bytes and decrypt decodes as UTF-8. */
     @Test
-    void nonUtf8PlaintextIsRefused() throws Exception {
+    void nonUtf8PlaintextBytesAreReturnedUnchanged() throws Exception {
         byte[] iv = new byte[12];
+        byte[] rawPlaintext = {(byte) 0xff, (byte) 0xfe, (byte) 0xfd, 0x00, (byte) 0x80, 'a'};
         javax.crypto.Cipher c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
         c.init(javax.crypto.Cipher.ENCRYPT_MODE, new javax.crypto.spec.SecretKeySpec(KEY, "AES"),
                 new javax.crypto.spec.GCMParameterSpec(128, iv));
-        byte[] sealed = c.doFinal(new byte[] {(byte) 0xff, 'a'});
-        String env = JweBuilder.build(iv, java.util.Arrays.copyOf(sealed, 2), java.util.Arrays.copyOfRange(sealed, 2, 18));
-        fails(env, KEY, "decryption failed");
+        byte[] sealed = c.doFinal(rawPlaintext);
+        String env = JweBuilder.build(iv, java.util.Arrays.copyOf(sealed, rawPlaintext.length),
+                java.util.Arrays.copyOfRange(sealed, rawPlaintext.length, sealed.length));
+        assertArrayEquals(rawPlaintext, Decryptor.decryptBytes(env, KEY));
+        assertEquals(new String(rawPlaintext, java.nio.charset.StandardCharsets.UTF_8), Decryptor.decrypt(env, KEY));
     }
 }

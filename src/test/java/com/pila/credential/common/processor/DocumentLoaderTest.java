@@ -435,13 +435,13 @@ class DocumentLoaderTest {
         }
     }
 
-    /** net/http follows only 301, 302, 303, 307 and 308, at most 10 times (Go document_loader.go uses its client). */
+    /** net/http follows only 301, 302, 303, 307 and 308, stopping on the 10th redirect ("stopped after 10 redirects", so 9 are followed). */
     @Test
     void followsOnlyTheFiveRedirectStatusesUpToTen() throws Exception {
         try (Server srv = new Server(ex -> {
             String[] seg = ex.getRequestURI().getPath().split("/"); // /<kind>/<n>
             int n = seg.length > 2 ? Integer.parseInt(seg[2]) : 0;
-            int limit = seg.length > 1 && seg[1].equals("b") ? 11 : 10;
+            int limit = seg.length > 1 && seg[1].equals("b") ? 10 : 9;
             if (seg.length > 1 && seg[1].equals("s300")) {
                 ex.getResponseHeaders().set("Location", "/ok");
                 respond(ex, 300, null, "");
@@ -456,9 +456,9 @@ class DocumentLoaderTest {
             }
         }).useTestClient()) {
             assertDoesNotThrow(() -> RemoteContextLoader.current().load(srv.url + "/s301"));
-            assertDoesNotThrow(() -> RemoteContextLoader.current().load(srv.url + "/a/0"), "10 redirects are followed");
+            assertDoesNotThrow(() -> RemoteContextLoader.current().load(srv.url + "/a/0"), "9 redirects are followed");
             loadFailure(srv.url + "/s300"); // 300 is not a redirect for net/http: its status is the answer
-            loadFailure(srv.url + "/b/0"); // the 11th redirect stops the client
+            loadFailure(srv.url + "/b/0"); // the 10th redirect stops the client ("stopped after 10 redirects")
         }
     }
 
@@ -483,6 +483,41 @@ class DocumentLoaderTest {
                 assertTrue(new String(RemoteContextLoader.current().load(srv.url + replaced).raw()).contains("\"alt\""), replaced);
             }
         }
+    }
+
+    @Test
+    void alternateLinkParsingAndDuplicateRemoteContextsFollowJsonGold() throws Exception {
+        try (Server srv = new Server(ex -> {
+            String path = ex.getRequestURI().getPath();
+            if (path.equals("/alt")) {
+                writeContext(ex, "alt");
+                return;
+            }
+            if (path.equals("/case")) {
+                ex.getResponseHeaders().set("Link", "</alt>; rel=\"Alternate\"; type=\"Application/LD+JSON\"");
+            } else if (path.equals("/paramtype")) {
+                ex.getResponseHeaders().set("Link", "</alt>; rel=\"alternate\"; type=\"application/ld+json; charset=utf-8\"");
+            } else if (path.equals("/twoheaders")) {
+                ex.getResponseHeaders().add("Link", "</x>; rel=\"alternate\"; type=\"text/html\"");
+                ex.getResponseHeaders().add("Link", "<ftp:ctx.json>; rel=\"alternate\"; type=\"application/ld+json\"");
+            }
+            respond(ex, 200, "text/html", "{\"@context\":{\"doc\":\"https://example.org/doc\"}}");
+        }).useTestClient()) {
+            for (String p : List.of("/case", "/paramtype", "/twoheaders")) {
+                assertTrue(new String(RemoteContextLoader.current().load(srv.url + p).raw()).contains("\"doc\""), p);
+            }
+        }
+        // Duplicate remote context URL in a single @context array is refused like json-gold ("recursive context inclusion")
+        String v2 = "https://www.w3.org/ns/credentials/v2";
+        Map<String, Object> dup = m("@context", List.of(v2, v2), "id", "did:example:1");
+        assertThrows(Exception.class, () -> Processor.canonicalizeDocument(dup));
+        assertThrows(Exception.class, () -> Processor.canonicalizeDocumentLossless(dup));
+        assertThrows(Exception.class, () -> Processor.canonicalizeDocumentNativeTypes(dup));
+        // Embedded credential in a VP with its own @context:[v2] remains valid
+        Map<String, Object> vp = m("@context", List.of(v2), "type", List.of("VerifiablePresentation"),
+                "verifiableCredential", List.of(m("@context", List.of(v2), "type", List.of("VerifiableCredential"),
+                        "issuer", "did:example:1", "credentialSubject", m("id", "did:example:2"))));
+        assertDoesNotThrow(() -> Processor.canonicalizeDocumentNativeTypes(vp));
     }
 
     // DI-193

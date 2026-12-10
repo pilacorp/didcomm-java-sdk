@@ -40,8 +40,8 @@ public final class RemoteContextLoader {
     static final int MAX_CONTEXT_BYTES = 1 << 20;
     /** HTTP requests of one fetch: redirects and Link rel=alternate hops. */
     static final int MAX_CONTEXT_REQUESTS = 16;
-    /** net/http's default: the 11th redirect response stops the client. */
-    private static final int MAX_REDIRECTS = 10;
+    /** net/http's default: stops on the 10th redirect response ("stopped after 10 redirects"), so 9 are followed. */
+    private static final int MAX_REDIRECTS = 9;
     private static final java.util.Set<Integer> REDIRECTS = java.util.Set.of(301, 302, 303, 307, 308);
     /** The cache holds bytes, so this bounds it to 64 MiB. */
     static final int MAX_CACHED_CONTEXTS = 64;
@@ -147,20 +147,23 @@ public final class RemoteContextLoader {
                 }
             }
             try (InputStream in = res.body()) {
-                // json-gold-style loaders load an alternate themselves, so every one is scheme-checked.
-                for (String target : alternateTargets(res.headers())) httpTarget(uri, target);
+                // Go boundedTransport (document_loader.go:232-237): scheme-check every application/ld+json alternate
+                // returned by ld.ParseLinkHeader(res.Header.Get("Link")).
+                for (Map<String, String> link : parseAlternates(res.headers())) {
+                    if ("application/ld+json".equals(link.get("type"))) httpTarget(uri, link.get("target"));
+                }
 
                 int status = res.status();
-                // net/http follows 301, 302, 303, 307 and 308 with a Location, at most 10 times; any other status is final
+                // net/http follows 301, 302, 303, 307 and 308 with a Location, stopping on the 10th redirect; any other status is final
                 if (REDIRECTS.contains(status) && res.headers().firstValue("location").isPresent()) {
-                    if (++redirects > MAX_REDIRECTS) throw new IOException("stopped after " + MAX_REDIRECTS + " redirects");
+                    if (++redirects > MAX_REDIRECTS) throw new IOException("stopped after " + (MAX_REDIRECTS + 1) + " redirects");
                     uri = httpTarget(uri, res.headers().firstValue("location").get());
                     continue;
                 }
                 if (status != 200) throw new IOException("status " + status);
 
-                // json-gold: the first Link rel=alternate of type application/ld+json replaces a document whose
-                // raw Content-Type is not application/json or application/<x>+json (parameters included)
+                // json-gold: the first Link rel=alternate whose exact type is application/ld+json replaces a document
+                // whose raw Content-Type is not application/json or application/<x>+json (parameters included)
                 String type = res.headers().firstValue("content-type").orElse("");
                 String alternate = firstAlternate(res.headers());
                 if (!type.matches("application/(\\w*\\+)?json") && alternate != null) {
@@ -198,8 +201,11 @@ public final class RemoteContextLoader {
     private static URI httpUri(String raw) throws JsonLdLimitException {
         try {
             URI u = new URI(raw);
-            String s = u.getScheme();
-            if (u.getHost() != null && ("http".equalsIgnoreCase(s) || "https".equalsIgnoreCase(s))) return u;
+            var p = com.pila.credential.digitalcredential.internal.Uris.parts(u);
+            if (p.host() != null && !p.host().isEmpty()
+                    && ("http".equalsIgnoreCase(p.scheme()) || "https".equalsIgnoreCase(p.scheme()))) {
+                return u;
+            }
         } catch (URISyntaxException ignored) {
             // falls through to the refusal
         }
@@ -216,27 +222,42 @@ public final class RemoteContextLoader {
         }
     }
 
-    private static final Pattern LINK = Pattern.compile("<([^>]*)>([^,]*)");
-    private static final Pattern REL_ALTERNATE = Pattern.compile("(?i)rel\\s*=\\s*\"?alternate\"?(?=[\\s;\"]|$)");
-    private static final Pattern TYPE_LD = Pattern.compile("(?i)type\\s*=\\s*\"?application/ld\\+json\"?");
+    private static final Pattern SPLIT_ON_COMMA = Pattern.compile("(?:<[^>]*?>|\"[^\"]*?\"|[^,])+");
+    private static final Pattern LINK_HEADER = Pattern.compile("^\\s*<([^>]*?)>\\s*(?:;\\s*(.*))?$", Pattern.DOTALL);
+    private static final Pattern LINK_PARAMS = Pattern.compile("(.*?)=(?:(?:\"([^\"]*?)\")|([^\"]*?))\\s*(?:(?:;\\s*)|$)", Pattern.DOTALL);
 
-    /** json-gold reads only the first rel=alternate link, and follows it only when it is application/ld+json. */
+    /**
+     * json-gold {@code ParseLinkHeader} + {@code DefaultDocumentLoader}: reads {@code res.Header.Get("Link")}
+     * (the first {@code Link} header), looks up exact {@code "alternate"}, and returns the first alternate's target
+     * iff its exact {@code "type"} is {@code "application/ld+json"}.
+     */
     private static String firstAlternate(HttpHeaders headers) {
-        for (String value : headers.allValues("link")) {
-            Matcher m = LINK.matcher(value);
-            while (m.find()) {
-                if (REL_ALTERNATE.matcher(m.group(2)).find()) return TYPE_LD.matcher(m.group(2)).find() ? m.group(1) : null;
-            }
-        }
-        return null;
+        List<Map<String, String>> alts = parseAlternates(headers);
+        if (alts.isEmpty()) return null;
+        return "application/ld+json".equals(alts.get(0).get("type")) ? alts.get(0).get("target") : null;
     }
 
-    private static List<String> alternateTargets(HttpHeaders headers) {
-        List<String> out = new ArrayList<>();
-        for (String value : headers.allValues("link")) {
-            Matcher m = LINK.matcher(value);
-            while (m.find()) {
-                if (REL_ALTERNATE.matcher(m.group(2)).find() && TYPE_LD.matcher(m.group(2)).find()) out.add(m.group(1));
+    private static List<Map<String, String>> parseAlternates(HttpHeaders headers) {
+        String linkHeader = headers.firstValue("link").orElse("");
+        if (linkHeader.isEmpty()) return List.of();
+        List<Map<String, String>> out = new ArrayList<>();
+        Matcher entries = SPLIT_ON_COMMA.matcher(linkHeader);
+        while (entries.find()) {
+            Matcher link = LINK_HEADER.matcher(entries.group());
+            if (!link.find()) continue;
+            Map<String, String> result = new LinkedHashMap<>();
+            result.put("target", link.group(1));
+            String params = link.group(2);
+            if (params != null) {
+                Matcher pm = LINK_PARAMS.matcher(params);
+                while (pm.find()) {
+                    String val = pm.group(2) != null && !pm.group(2).isEmpty() ? pm.group(2)
+                            : (pm.group(3) != null ? pm.group(3) : "");
+                    result.put(pm.group(1), val);
+                }
+            }
+            if ("alternate".equals(result.get("rel"))) {
+                out.add(result);
             }
         }
         return out;
@@ -291,17 +312,17 @@ public final class RemoteContextLoader {
     }
 
     /**
-     * Resolves the host and refuses if any address is non-public. This is the early check; the request itself
-     * goes through {@link PinnedHttp}, which resolves once more and dials that very address, so a DNS answer
-     * that changes in between (rebinding) cannot redirect the connection, as with Go's
-     * {@code Dialer.Control}. A client supplied with {@code setHttpClient} is trusted as is.
+     * Resolves the host and refuses if no resolved address is public. The request itself goes through
+     * {@link PinnedHttp}, which resolves once and dials the allowed addresses in turn, so a DNS answer that
+     * changes in between (rebinding) cannot redirect the connection, as with Go's {@code Dialer.Control}. A
+     * client supplied with {@code setHttpClient} is trusted as is.
      */
     static void refuseNonPublic(URI uri) throws Exception {
-        String host = uri.getHost();
+        String host = com.pila.credential.digitalcredential.internal.Uris.parts(uri).host();
         if (host == null || host.isEmpty()) throw new JsonLdLimitException(Kind.ADDRESS, "context address is not public");
-        if (host.startsWith("[") && host.endsWith("]")) host = host.substring(1, host.length() - 1);
         for (InetAddress a : InetAddress.getAllByName(host)) {
-            if (!isPublic(a)) throw new JsonLdLimitException(Kind.ADDRESS, "context address is not public");
+            if (isPublic(a)) return;
         }
+        throw new JsonLdLimitException(Kind.ADDRESS, "context address is not public");
     }
 }

@@ -19,7 +19,13 @@ public final class PresentationParser {
     }
 
     static boolean isJWTShaped(String s) {
-        return JWT_PATTERN.matcher(s).matches();
+        return JWT_PATTERN.matcher(com.pila.credential.common.sdjwt.SDJWT.trimQuotes(s)).matches();
+    }
+
+    static boolean isSDJWTShaped(String s) {
+        String trimmed = com.pila.credential.common.sdjwt.SDJWT.trimQuotes(s);
+        int tilde = trimmed.indexOf('~');
+        return tilde > 0 && isJWTShaped(trimmed.substring(0, tilde));
     }
 
     public static Presentation parsePresentation(byte[] raw) throws Exception {
@@ -40,20 +46,18 @@ public final class PresentationParser {
         }
         String val = com.pila.credential.common.sdjwt.SDJWT.unwrap(new String(raw, StandardCharsets.UTF_8));
         if (isJWTShaped(val)) {
+            String token = com.pila.credential.common.sdjwt.SDJWT.trimQuotes(val);
             try {
-                Map<String, Object> header = MAPPER.readValue(Base64Url.decode(val.split("\\.")[0]),
-                        new TypeReference<Map<String, Object>>() {
-                        });
-                if (header.get("typ") instanceof String typ && JOSEPresentation.isJOSEPresentationTyp(typ)) {
+                Map<String, Object> header = GoJson.parseObject(Base64Url.decode(token.split("\\.")[0]));
+                if (header != null && header.get("typ") instanceof String typ && JOSEPresentation.isJOSEPresentationTyp(typ)) {
                     return JOSEPresentation.parse(val, opts);
                 }
-            } catch (IllegalArgumentException | com.fasterxml.jackson.core.JsonProcessingException ignored) {
+            } catch (IllegalArgumentException | java.io.IOException ignored) {
                 // an undecodable header falls through to the VC 1.1 JWT path, which reports it
             }
             return JWTPresentation.parse(val, opts);
         }
-        int tilde = val.indexOf('~');
-        if (tilde > 0 && isJWTShaped(val.substring(0, tilde))) {
+        if (isSDJWTShaped(val)) {
             throw new Exception("presentation carries SD-JWT disclosures, which are not supported for presentations");
         }
         throw new Exception("failed to parse presentation");

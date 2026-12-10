@@ -34,5 +34,17 @@ class TokenQuotesTest {
         // the presentation parser that only trims quotes
         assertNotEquals("invalid JWT format", assertThrows(Exception.class, () -> JWTPresentation.parse("\"" + JWT)).getMessage());
         assertEquals("invalid JWT format", assertThrows(Exception.class, () -> JWTPresentation.parse(" " + JWT)).getMessage());
+        // PresentationParser auto-detect: whitespace outside quotes keeps quotes after unwrap, and isJWTShaped trims them
+        String vpJwt = "e30.eyJ2cCI6e319.eA";
+        for (String wrapped : new String[] {" \"" + vpJwt + "\" ", "\"" + vpJwt + "\" ", " \"" + vpJwt + "\""}) {
+            var p = org.junit.jupiter.api.Assertions.assertDoesNotThrow(
+                    () -> com.pila.credential.vp.PresentationParser.parsePresentation(
+                            wrapped.getBytes(java.nio.charset.StandardCharsets.UTF_8)), wrapped);
+            org.junit.jupiter.api.Assertions.assertInstanceOf(JWTPresentation.class, p, wrapped);
+        }
+        Exception sdErr = assertThrows(Exception.class,
+                () -> com.pila.credential.vp.PresentationParser.parsePresentation(
+                        (" \"" + vpJwt + "~disc\" ").getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        assertTrue(sdErr.getMessage().contains("SD-JWT disclosures"), sdErr.getMessage());
     }
 }

@@ -28,13 +28,25 @@ public final class GoJson {
     }
 
     /**
+     * Creates a Jackson parser that refuses a leading UTF-8 BOM or UTF-16/UTF-32 auto-detection and replaces
+     * invalid UTF-8 bytes one-for-one with U+FFFD, matching Go's {@code encoding/json}.
+     */
+    public static JsonParser createParser(byte[] json) throws IOException {
+        if (json.length >= 3 && (json[0] & 0xff) == 0xEF && (json[1] & 0xff) == 0xBB && (json[2] & 0xff) == 0xBF) {
+            throw new JsonParseException(null, "invalid character 'ï' looking for beginning of value");
+        }
+        return MAPPER.getFactory().createParser(
+                new java.io.InputStreamReader(new java.io.ByteArrayInputStream(goUtf8(json)), StandardCharsets.UTF_8));
+    }
+
+    /**
      * One JSON object and nothing after it (Go {@code json.Unmarshal} into a map); null for the literal null.
      * Like Go: an invalid UTF-8 byte is U+FFFD (one per byte), {@code -0} is negative zero, and a number
      * float64 cannot hold is an error (Jackson would make it Infinity).
      */
     @SuppressWarnings("unchecked")
     public static Map<String, Object> parseObject(byte[] json) throws IOException {
-        try (JsonParser p = MAPPER.getFactory().createParser(goUtf8(json))) {
+        try (JsonParser p = createParser(json)) {
             JsonToken t = p.nextToken();
             Map<String, Object> out = null;
             if (t == JsonToken.START_OBJECT) {
@@ -150,8 +162,16 @@ public final class GoJson {
             double d = ((Number) v).doubleValue();
             // ES6 and Go agree on the form except for negative zero.
             out.append(d == 0 && Double.doubleToRawLongBits(d) < 0 ? "-0" : Rfc8785.numberToJson(d));
-        } else if (v instanceof Number) {
-            out.append(v);
+        } else if (v instanceof Number n) {
+            double d = n.doubleValue();
+            if (Double.isNaN(d) || Double.isInfinite(d)) {
+                throw new IllegalArgumentException("json: unsupported value: " + v);
+            }
+            if (v instanceof java.math.BigInteger || v instanceof java.math.BigDecimal) {
+                out.append(d == 0 && Double.doubleToRawLongBits(d) < 0 ? "-0" : Rfc8785.numberToJson(d));
+            } else {
+                out.append(v);
+            }
         } else if (v instanceof Map<?, ?> m) {
             String[] keys = m.keySet().stream().map(String::valueOf).toArray(String[]::new);
             Arrays.sort(keys, (a, b) -> Arrays.compareUnsigned(a.getBytes(StandardCharsets.UTF_8),
@@ -205,5 +225,32 @@ public final class GoJson {
             }
         }
         out.append('"');
+    }
+
+    /**
+     * Go's {@code strings.EqualFold} (simple Unicode folding, so the Kelvin sign folds to k and the long s
+     * to s). Java's {@code equalsIgnoreCase} also folds U+0130 {@code İ} and U+0131 {@code ı} to ASCII {@code i},
+     * which Go's {@code encoding/json} and {@code strings.EqualFold} do not.
+     */
+    public static boolean equalFold(String a, String b) {
+        int[] x = a.codePoints().toArray();
+        int[] y = b.codePoints().toArray();
+        if (x.length != y.length) {
+            return false;
+        }
+        for (int i = 0; i < x.length; i++) {
+            if (x[i] != y[i] && (!foldable(x[i]) || !foldable(y[i]) || fold(x[i]) != fold(y[i]))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean foldable(int cp) {
+        return cp != 0x130 && cp != 0x131;
+    }
+
+    private static int fold(int cp) {
+        return Character.toLowerCase(Character.toUpperCase(cp));
     }
 }

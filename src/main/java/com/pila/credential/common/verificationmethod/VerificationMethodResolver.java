@@ -31,10 +31,20 @@ public class VerificationMethodResolver implements CredentialResolver {
         return this;
     }
 
+    /**
+     * @deprecated Returns raw key material without proof-purpose or revocation checks (absent from {@code go-credential-sdk}).
+     *             Use {@link StrictPurposeCheck} or the credential/presentation verifiers instead.
+     */
+    @Deprecated
     public String getDefaultPublicKey(String issuer) throws Exception {
         return getDefaultPublicKeyHex(issuer);
     }
 
+    /**
+     * @deprecated Returns raw key material without proof-purpose or revocation checks (absent from {@code go-credential-sdk}).
+     *             Use {@link StrictPurposeCheck} or the credential/presentation verifiers instead.
+     */
+    @Deprecated
     public String getPublicKey(String verificationMethodURL) throws Exception {
         return VerificationMethodMaterial.getPublicKeyHex(this, verificationMethodURL);
     }
@@ -63,18 +73,23 @@ public class VerificationMethodResolver implements CredentialResolver {
         String apiURL = baseURL + "/" + pathEscape(did);
 
         URI uri = new URI(apiURL);
-        String scheme = uri.getScheme();
+        var parts = com.pila.credential.digitalcredential.internal.Uris.parts(uri);
+        String scheme = parts.scheme();
         if (scheme == null || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))) {
             throw new Exception("DID resolver URL must use http or https: " + apiURL);
         }
-        if (uri.getHost() == null || uri.getHost().isEmpty()) {
+        if (parts.host() == null || parts.host().isEmpty()) {
             throw new Exception("DID resolver URL must include a host: " + apiURL);
         }
 
-        // Go's http.Client{Timeout: 10s} bounds the whole exchange, body included, and follows up to 10 redirects
-        // (the 10th stops it). No size cap: Go reads the whole body.
+        // Go's http.Client{Timeout: 10s} bounds the whole exchange, body included, and follows up to 9 redirects
+        // (the 10th stops it). No size cap: Go reads the whole body. If the host contains '_' (where JDK HttpClient
+        // refuses the URI), fall back to PinnedHttp with every resolved address allowed.
+        com.pila.credential.common.util.BoundedHttp.Opener opener = httpClient == null && uri.getHost() == null
+                ? (u, h, d) -> com.pila.credential.common.util.PinnedHttp.openUnchecked(u, h, d)
+                : com.pila.credential.common.util.BoundedHttp.jdk(httpClient != null ? httpClient : DEFAULT_HTTP);
         com.pila.credential.common.util.BoundedHttp.Response resp = com.pila.credential.common.util.BoundedHttp.get(
-                httpClient != null ? httpClient : DEFAULT_HTTP, uri, java.util.Map.of(),
+                opener, uri, java.util.Map.of(),
                 java.time.Duration.ofMillis(HTTP_TIMEOUT_MS), 9, Integer.MAX_VALUE, null);
         if (resp.status() != 200) {
             throw new Exception("DID resolver API returned non-200 status: " + resp.status());
