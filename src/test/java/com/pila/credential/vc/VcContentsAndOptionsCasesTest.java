@@ -614,6 +614,12 @@ public class VcContentsAndOptionsCasesTest {
         }
         refused("invalid credentialStatus.statusListIndex",
                 () -> parseStatus(revoked.replace("\"9\"", "\"nine\""), revocation(list)));
+        // strconv.Atoi takes ASCII digits only (Arabic-Indic and fullwidth digits are not numbers to it)
+        for (String digit : new String[] {"\u0663", "\uff13"}) {
+            refused("invalid credentialStatus.statusListIndex",
+                    () -> parseStatus(revoked.replace("\"9\"", "\"" + digit + "\""), revocation(list)));
+        }
+        parseStatus(revoked.replace("\"9\"", "\"+08\""), revocation(list));
         refused("failed to check revocation", () -> parseStatus(revoked,
                 opts().withCheckRevocation().withStatusFetcher(url -> {
                     throw new Exception("offline");

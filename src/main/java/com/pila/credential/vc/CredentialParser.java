@@ -41,11 +41,7 @@ public class CredentialParser {
             return false;
         }
 
-        valStr = valStr.trim();
-        // Remove surrounding quotes if present
-        if (valStr.startsWith("\"") && valStr.endsWith("\"")) {
-            valStr = valStr.substring(1, valStr.length() - 1);
-        }
+        valStr = SDJWT.trimQuotes(valStr); // Go isJWTCredential: strings.Trim(valStr, "\"") and nothing else
 
         return JWT_PATTERN.matcher(valStr).matches();
     }
@@ -88,10 +84,7 @@ public class CredentialParser {
             return JSONCredential.parseJSONCredential(rawCredential, opts);
         }
 
-        String valStr = new String(rawCredential, java.nio.charset.StandardCharsets.UTF_8).trim();
-        if (valStr.length() >= 2 && valStr.startsWith("\"") && valStr.endsWith("\"")) {
-            valStr = valStr.substring(1, valStr.length() - 1).trim();
-        }
+        String valStr = SDJWT.unwrap(new String(rawCredential, java.nio.charset.StandardCharsets.UTF_8));
         if (SDJWT.isSDJWT(valStr) || isJWTCredential(valStr)) {
             String typ = JOSECredential.peekJwtTyp(valStr);
             // vc+jwt and vc+sd-jwt are both vc-jose-cose. A tilde alone does not decide it: a VC 1.1 SD-JWT has the

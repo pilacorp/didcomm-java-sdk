@@ -1,8 +1,9 @@
 package com.pila.credential.common.credentialstatus;
 
 import com.pila.credential.common.util.Gzip;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.net.URI;
@@ -11,6 +12,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Base64;
 
@@ -51,27 +53,83 @@ public final class CredentialStatus {
             throws Exception {
         Fetcher f = fetcher != null ? fetcher : CredentialStatus::httpFetch;
         byte[] body = f.fetch(statusListCredentialURL);
-        // Go decodes into typed structs: a missing member is empty, a member of the wrong type is an error (never
-        // "not revoked").
-        JsonNode response = object(
-                MAPPER.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(body), "response");
-        JsonNode subject = object(object(response.path("data"), "data").path("credentialSubject"), "credentialSubject");
-        return isRevoked(position, string(subject, "statusPurpose"), string(subject, "encodedList"));
+        // Go json.Unmarshal's into model.go's structs: keys match exactly else case-folded (last match wins, null
+        // leaves a member as it was), a member of the wrong type is an error (never "not revoked").
+        Map<String, String> got = new HashMap<>();
+        try (JsonParser p = MAPPER.getFactory().createParser(body)) {
+            p.nextToken();
+            decode(p, RESPONSE, "", got);
+            if (p.nextToken() != null) {
+                throw new Exception("unexpected data after the top-level value");
+            }
+        } catch (JsonProcessingException e) {
+            throw new Exception("failed to unmarshal status list credential JSON: " + e.getOriginalMessage(), e);
+        }
+        return isRevoked(position, got.getOrDefault("data.credentialSubject.statusPurpose", ""),
+                got.getOrDefault("data.credentialSubject.encodedList", ""));
     }
 
-    private static JsonNode object(JsonNode n, String name) throws Exception {
-        if (n.isObject() || n.isNull() || (n.isMissingNode() && !"response".equals(name))) {
-            return n;
+    private static final Object STR = "string", STRS = "[]string", MAP = "map";
+    private static final Map<String, Object> SUBJECT = Map.of("encodedList", STR, "id", STR, "statusPurpose", STR, "type", STR);
+    private static final Map<String, Object> CREDENTIAL = Map.of("@context", STRS, "credentialSubject", SUBJECT, "id", STR,
+            "issuer", STR, "proof", MAP, "type", STRS, "validFrom", STR, "validUntil", STR);
+    private static final Map<String, Object> RESPONSE = Map.of("data", CREDENTIAL);
+
+    private static void decode(JsonParser p, Map<String, Object> spec, String prefix, Map<String, String> out)
+            throws Exception {
+        JsonToken t = p.currentToken();
+        if (t == JsonToken.VALUE_NULL) {
+            return;
         }
-        throw new Exception("failed to decode status list credential: " + name + " is not an object");
+        if (t != JsonToken.START_OBJECT) {
+            throw new Exception("failed to decode status list credential: " + (t == null ? "empty body" : "not an object"));
+        }
+        while (p.nextToken() == JsonToken.FIELD_NAME) {
+            String key = p.currentName();
+            t = p.nextToken();
+            String name = field(spec, key);
+            if (name == null) {
+                p.skipChildren();
+                continue;
+            }
+            Object kind = spec.get(name);
+            boolean ok = t == JsonToken.VALUE_NULL;
+            if (kind instanceof Map<?, ?> m) {
+                @SuppressWarnings("unchecked") Map<String, Object> sub = (Map<String, Object>) m;
+                decode(p, sub, prefix + name + ".", out);
+                continue;
+            } else if (kind == STR) {
+                if (t == JsonToken.VALUE_STRING) {
+                    out.put(prefix + name, p.getText());
+                    ok = true;
+                }
+            } else if (kind == STRS && t == JsonToken.START_ARRAY) {
+                ok = true;
+                while (p.nextToken() != JsonToken.END_ARRAY) {
+                    ok &= p.currentToken() == JsonToken.VALUE_STRING || p.currentToken() == JsonToken.VALUE_NULL;
+                }
+            } else if (kind == MAP && t == JsonToken.START_OBJECT) {
+                ok = true;
+            }
+            if (!ok) {
+                throw new Exception("failed to decode status list credential: " + prefix + name + " is not a " + kind);
+            }
+            p.skipChildren();
+        }
     }
 
-    private static String string(JsonNode parent, String name) throws Exception {
-        JsonNode n = parent.path(name);
-        if (n.isTextual() || n.isNull() || n.isMissingNode()) {
-            return n.asText("");
+    /** encoding/json: the exact field name, else the one that case-folds to it (the sharp s and Kelvin sign fold too). */
+    private static String field(Map<String, Object> spec, String key) {
+        if (spec.containsKey(key)) {
+            return key;
         }
-        throw new Exception("failed to decode status list credential: " + name + " is not a string");
+        String folded = key.replace('\u017f', 's').replace('\u212a', 'k');
+        for (String name : spec.keySet()) {
+            if (name.equalsIgnoreCase(folded)) {
+                return name;
+            }
+        }
+        return null;
     }
 
     /** Only {@code revocation} lists decide revocation; other purposes (e.g. suspension) report false, like Go. */

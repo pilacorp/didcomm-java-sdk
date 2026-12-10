@@ -222,10 +222,12 @@ class VerifyTest {
         rejects(AUDIENCE_MISMATCH, () -> verify(raw("aud", "me"), options().credentialAudience("you")));
         verify(raw("aud", List.of("x", "me")), options().credentialAudience("me"));
         rejects(MALFORMED, () -> verify(raw("aud", 1), options().credentialAudience("me")));
-        for (Object iat : List.of("x", true, map(), now + 1_000_000)) {
-            verify(raw("iat", iat), options());
+        // iat is read like Go main (verify.go:327): a NumericDate or MALFORMED, a future one still verifies
+        for (Object iat : List.of("x", true, map())) {
+            rejects(MALFORMED, () -> verify(raw("iat", iat), options()));
         }
-        verify(token("dc+sd-jwt", "{\"iss\":\"" + ISS + "\",\"vct\":\"v\",\"iat\":null}"), options());
+        verify(raw("iat", now + 1_000_000), options());
+        rejects(MALFORMED, () -> verify(token("dc+sd-jwt", "{\"iss\":\"" + ISS + "\",\"vct\":\"v\",\"iat\":null}"), options()));
         for (Object vct : new Object[] {null, "", 1}) {
             rejects(MALFORMED, () -> verify(raw("vct", vct), options()));
         }

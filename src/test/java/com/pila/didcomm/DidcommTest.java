@@ -91,11 +91,52 @@ class DidcommTest {
         fails(GO_ENVELOPE, new byte[31], "decryption failed");
         fails(GO_ENVELOPE.replace("S8v8qComxYB6XCZtuR4UEQ", "S8v8qComxYB6XCZtuR4UEQ=="), KEY, "base64url");
         fails(GO_ENVELOPE.replace("akXok9xL1a1mFCC8", "!!"), KEY, "base64url");
-        fails("{}", KEY, "base64url");
+        fails("{}", KEY, "decryption failed"); // no iv: Go gcm.Open would panic on an empty nonce
         fails(GO_ENVELOPE.replace("akXok9xL1a1mFCC8", "akXok9xL"), KEY, "decryption failed");
         assertThrows(RuntimeException.class, () -> Encryptor.encrypt(new byte[31], TEXT));
         // legacy shape: the tag field holds key[:16]
         fails(GO_ENVELOPE.replace("S8v8qComxYB6XCZtuR4UEQ",
                 JweBuilder.base64url(java.util.Arrays.copyOf(KEY, 16))), KEY, "decryption failed");
+    }
+
+    /** Go decodes into a struct and opens ciphertext||tag: these envelopes decrypt there (probe-verified). */
+    @Test
+    void envelopeIsReadLikeGosStruct() {
+        String ct = "BO_JVHauBXSQsUroIQMdzEnv1tOr";
+        String tag = "S8v8qComxYB6XCZtuR4UEQ";
+        String iv = "akXok9xL1a1mFCC8";
+        byte[] whole = new byte[b64(ct).length + 16];
+        System.arraycopy(b64(ct), 0, whole, 0, b64(ct).length);
+        System.arraycopy(b64(tag), 0, whole, b64(ct).length, 16);
+        Base64.Encoder enc = Base64.getUrlEncoder().withoutPadding();
+        String all = enc.encodeToString(whole);
+        String head = enc.encodeToString(java.util.Arrays.copyOf(whole, whole.length - 5));
+        String rest = enc.encodeToString(java.util.Arrays.copyOfRange(whole, whole.length - 5, whole.length));
+        String ivPart = "{\"iv\":\"" + iv + "\",";
+        // the tag may be empty, missing, null or split off at any byte
+        assertEquals(TEXT, Decryptor.decrypt(ivPart + "\"ciphertext\":\"" + all + "\",\"tag\":\"\"}", KEY));
+        assertEquals(TEXT, Decryptor.decrypt(ivPart + "\"ciphertext\":\"" + all + "\"}", KEY));
+        assertEquals(TEXT, Decryptor.decrypt(ivPart + "\"ciphertext\":\"" + all + "\",\"tag\":null}", KEY));
+        assertEquals(TEXT, Decryptor.decrypt(ivPart + "\"ciphertext\":\"" + head + "\",\"tag\":\"" + rest + "\"}", KEY));
+        // member names fold case (the long s and Kelvin sign too) and the last match wins; null changes nothing
+        assertEquals(TEXT, Decryptor.decrypt("{\"IV\":\"" + iv + "\",\"CipherText\":\"" + ct + "\",\"TAG\":\"" + tag + "\"}", KEY));
+        assertEquals(TEXT, Decryptor.decrypt("{\"iv\":\"!!\",\"IV\":\"" + iv + "\",\"ciphertext\":\"" + ct + "\","
+                + "\"tag\":\"" + tag + "\",\"Tag\":null,\"Key\":5}", KEY));
+        fails("{\"iv\":\"" + iv + "\",\"IV\":\"!!\",\"ciphertext\":\"" + ct + "\",\"tag\":\"" + tag + "\"}", KEY, "base64url");
+        fails("{\"iv\":5}", KEY, "unmarshal error");
+        // RawURLEncoding skips CR and LF
+        assertEquals(TEXT, Decryptor.decrypt("{\"iv\":\"akXok9xL\\r\\n1a1mFCC8\",\"ciphertext\":\"" + ct + "\",\"tag\":\"" + tag + "\"}", KEY));
+    }
+
+    /** Go returns the plaintext bytes unchanged; Java refuses what a String cannot hold, never U+FFFD. */
+    @Test
+    void nonUtf8PlaintextIsRefused() throws Exception {
+        byte[] iv = new byte[12];
+        javax.crypto.Cipher c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(javax.crypto.Cipher.ENCRYPT_MODE, new javax.crypto.spec.SecretKeySpec(KEY, "AES"),
+                new javax.crypto.spec.GCMParameterSpec(128, iv));
+        byte[] sealed = c.doFinal(new byte[] {(byte) 0xff, 'a'});
+        String env = JweBuilder.build(iv, java.util.Arrays.copyOf(sealed, 2), java.util.Arrays.copyOfRange(sealed, 2, 18));
+        fails(env, KEY, "decryption failed");
     }
 }

@@ -94,10 +94,7 @@ public final class JWTPresentation implements Presentation {
 
     public static JWTPresentation parse(String rawJwt, PresentationOptions opts) throws Exception {
         // Go strips quotes only here; surrounding whitespace is the auto-detecting parser's job.
-        String trimmed = rawJwt == null ? "" : rawJwt;
-        if (trimmed.length() >= 2 && trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
-            trimmed = trimmed.substring(1, trimmed.length() - 1);
-        }
+        String trimmed = com.pila.credential.common.sdjwt.SDJWT.trimQuotes(rawJwt == null ? "" : rawJwt);
         if (!PresentationParser.isJWTShaped(trimmed)) {
             throw new Exception("invalid JWT format");
         }

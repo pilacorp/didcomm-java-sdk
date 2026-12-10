@@ -141,12 +141,6 @@ final class FormatChecks {
     }
 
     private static boolean regex(String s) {
-        if (s.isEmpty()) return true;
-        try {
-            com.google.re2j.Pattern.compile(s); // Go: regexp.Compile (RE2)
-            return true;
-        } catch (RuntimeException e) {
-            return false;
-        }
+        return s.isEmpty() || JsonSchemaValidator.isValidRegex(s); // Go: regexp.Compile, the check pattern uses
     }
 }

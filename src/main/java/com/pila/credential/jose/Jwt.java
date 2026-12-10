@@ -13,14 +13,28 @@ public final class Jwt {
     private Jwt() {
     }
 
-    /** A JSON number of seconds since 1970, fraction kept; the range is that of {@link Instant}. */
+    /** The dates Go's time.Time computes (jwt.go minUnix and maxUnix = MaxInt64 - 62135596800). */
+    private static final double GO_MIN_UNIX = -9223372028741760000.0;
+    private static final double GO_MAX_UNIX = (double) (Long.MAX_VALUE - 62135596800L);
+
+    /**
+     * A JSON number of seconds since 1970, fraction kept. The range is Go's (about +-9.2e18 s); an Instant holds
+     * less (+-3.2e16 s), so a date beyond it reads as {@link Instant#MAX} or {@link Instant#MIN}, which still
+     * compares right against any real clock.
+     */
     public static Instant numericDate(Object v) throws JoseException {
         if (!(v instanceof Number n)) {
             throw Jose.malformed("NumericDate is not a number");
         }
         double f = n.doubleValue(); // an overflowing literal reads as infinity, and is never echoed
-        if (Double.isNaN(f) || f < Instant.MIN.getEpochSecond() || f >= Instant.MAX.getEpochSecond()) {
+        if (Double.isNaN(f) || f < GO_MIN_UNIX || f >= GO_MAX_UNIX) {
             throw Jose.malformed("NumericDate is out of range");
+        }
+        if (f >= Instant.MAX.getEpochSecond()) {
+            return Instant.MAX;
+        }
+        if (f <= Instant.MIN.getEpochSecond()) {
+            return Instant.MIN;
         }
         double sec = Math.floor(f);
         return Instant.ofEpochSecond((long) sec, Math.round((f - sec) * 1e9));

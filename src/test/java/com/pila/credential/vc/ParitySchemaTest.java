@@ -40,4 +40,19 @@ class ParitySchemaTest {
             assertThrows(Exception.class, () -> CredentialSupport.validateSchema(m, opts), key);
         }
     }
+
+    /** gojsonschema NewReferenceLoader: a "#/pointer" in credentialSchema.id selects the schema inside the document. */
+    @Test
+    void schemaIdFragmentSelectsASubschema(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        java.nio.file.Path file = dir.resolve("s.json");
+        java.nio.file.Files.writeString(file, "{\"definitions\":{\"ok\":{\"required\":[\"issuer\"]},\"a b\":{\"required\":[\"issuer\"]},"
+                + "\"bad\":{\"required\":[\"name\"]}},\"required\":[\"zzz\"]}");
+        CredentialOptions opts = new CredentialOptions().withSchemaValidation();
+        String id = file.toUri().toString();
+        assertDoesNotThrow(() -> CredentialSupport.validateSchema(credential(Map.of("id", id + "#/definitions/ok")), opts));
+        assertDoesNotThrow(() -> CredentialSupport.validateSchema(credential(Map.of("id", id + "#/definitions/a%20b")), opts));
+        for (String bad : List.of("#/definitions/bad", "#/definitions/nope", "")) { // no key / the whole document needs zzz
+            assertThrows(Exception.class, () -> CredentialSupport.validateSchema(credential(Map.of("id", id + bad)), opts), bad);
+        }
+    }
 }

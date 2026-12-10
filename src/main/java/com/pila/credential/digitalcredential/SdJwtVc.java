@@ -259,6 +259,7 @@ public final class SdJwtVc {
 
         try {
             Jwt.checkExpNbf(claims, now, options.skew);
+            Jwt.dateClaim(claims, "iat"); // RFC 7519 4.1.6: a NumericDate when shown (Go checks no more than that, by default)
             Jwt.checkAud(claims, options.credentialAudience);
         } catch (JoseException e) {
             Code code = e.is(JoseException.Code.EXPIRED) ? Code.EXPIRED

@@ -42,7 +42,10 @@ public class PresentationOptions {
         return this;
     }
 
-    /** As {@link #withVCValidation()}, with extra options for each embedded credential. */
+    /**
+     * As {@link #withVCValidation()}, with extra options for each embedded credential. Unlike Go, which appends the
+     * options of every call, a second call replaces the first: pass one {@link CredentialOptions} with all of them.
+     */
     public PresentationOptions withVCValidation(CredentialOptions vcOpts) {
         this.validateVC = true;
         this.vcOptions = vcOpts;

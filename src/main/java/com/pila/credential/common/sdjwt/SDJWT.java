@@ -64,7 +64,12 @@ public final class SDJWT {
     }
 
     /** Go {@code strings.TrimSpace(strings.Trim(raw, "\""))}: every outer quote first, then white space. */
-    private static String unwrap(String raw) {
+    public static String unwrap(String raw) {
+        return trimSpace(trimQuotes(raw));
+    }
+
+    /** Go {@code strings.Trim(s, "\"")}: every leading and trailing quote, no whitespace handling. */
+    public static String trimQuotes(String raw) {
         int from = 0;
         int to = raw.length();
         while (from < to && raw.charAt(from) == '"') {
@@ -73,7 +78,7 @@ public final class SDJWT {
         while (to > from && raw.charAt(to - 1) == '"') {
             to--;
         }
-        return trimSpace(raw.substring(from, to));
+        return raw.substring(from, to);
     }
 
     /** Go {@code strings.TrimSpace}: Unicode White_Space, so NBSP goes and other control characters stay. */
