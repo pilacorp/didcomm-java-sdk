@@ -222,6 +222,65 @@ public class ReviewGapsDidV2Test {
         assertThrows(Exception.class, () -> Issuer.buildIssueDIDPayload(p));
     }
 
+    /** go-ethereum hexutil.Big / Uint64: "0x05", "0x" and "0x-1" are refused, "0x0" and "0X1f" are not. */
+    @Test
+    void quantitiesAreAsStrictAsHexutil() {
+        assertEquals(BigInteger.ZERO, Hex.quantity("0x0", 64));
+        assertEquals(BigInteger.valueOf(31), Hex.quantity("0X1f", 64));
+        for (String bad : new String[] {"0x05", "0x00", "0x", "0x-1", "0x+1", "1f", "", "0xg", "0x\u0663", " 0x1"}) {
+            assertThrows(IllegalArgumentException.class, () -> Hex.quantity(bad, 256), bad);
+        }
+        assertThrows(IllegalArgumentException.class, () -> Hex.quantity("0x1" + "0".repeat(16), 64)); // > 64 bits
+        assertEquals(BigInteger.ONE.shiftLeft(64), Hex.quantity("0x1" + "0".repeat(16), 256));
+        JsonRpcClient rpc = new JsonRpcClient("http://node", (url, body) -> "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x05\"}");
+        assertThrows(Exception.class, rpc::chainId);
+        assertThrows(Exception.class, () -> rpc.pendingNonceAt(DID_ADDR));
+    }
+
+    /** Go takes a uint64 nonce and a *big.Int price: a negative one cannot be built (it used to sign as 255). */
+    @Test
+    void aNegativeNonceOrPriceIsRefused() {
+        assertThrows(Exception.class, () -> com.pila.credential.didv2.didcontract.LegacyTx.sign(DID_ADDR, new byte[0], -1, 21000,
+                BigInteger.ONE, 1, null));
+        assertThrows(Exception.class, () -> com.pila.credential.didv2.didcontract.LegacyTx.sign(DID_ADDR, new byte[0], 1, 21000,
+                BigInteger.valueOf(-1), 1, null));
+    }
+
+    /** Go hexToBytes32: a lower-case "0x" is trimmed, and a refusal says which field ("invalid docHash: ..."). */
+    @Test
+    void bytes32RefusalsNameTheFieldAndTrimOnlyLowerCaseZeroX() {
+        assertEquals(32, Abi.bytes32Word("docHash", "0x" + "ab".repeat(32)).length);
+        for (String bad : new String[] {"0X" + "ab".repeat(32), "zz".repeat(32), "ab".repeat(31)}) {
+            var e = assertThrows(IllegalArgumentException.class, () -> Abi.bytes32Word("docHash", bad), bad);
+            assertTrue(e.getMessage().startsWith("invalid docHash: "), e.getMessage());
+        }
+    }
+
+    @Test
+    void rpcUrlSchemeAndUserinfo() throws Exception {
+        assertThrows(IllegalArgumentException.class, () -> new JsonRpcClient("ws://node:8546"));
+        assertThrows(IllegalArgumentException.class, () -> new JsonRpcClient("/home/u/.ethereum/geth.ipc"));
+        String[] auth = new String[1];
+        com.sun.net.httpserver.HttpServer srv = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        srv.createContext("/", ex -> {
+            auth[0] = ex.getRequestHeaders().getFirst("Authorization");
+            byte[] b = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"0x2c0\"}".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, b.length);
+            ex.getResponseBody().write(b);
+            ex.close();
+        });
+        srv.start();
+        try {
+            // go net/http: user:pass@ in the URL becomes "Authorization: Basic base64(user:pass)", percent-decoded
+            assertEquals(BigInteger.valueOf(704), new JsonRpcClient("http://alice:s3%40cret@127.0.0.1:" + srv.getAddress().getPort() + "/").chainId());
+            assertEquals("Basic " + java.util.Base64.getEncoder().encodeToString("alice:s3@cret".getBytes(StandardCharsets.UTF_8)), auth[0]);
+            new JsonRpcClient("http://127.0.0.1:" + srv.getAddress().getPort() + "/").chainId();
+            assertNull(auth[0]);
+        } finally {
+            srv.stop(0);
+        }
+    }
+
     // ---- 5.5 / 5.6 / 5.7 keys, addresses ----
 
     @Test

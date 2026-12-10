@@ -34,6 +34,31 @@ public final class Hex {
         return out;
     }
 
+    /**
+     * A JSON-RPC quantity as go-ethereum's {@code hexutil.Big} / {@code hexutil.Uint64} reads it: "0x" or "0X", at
+     * least one ASCII hex digit, no leading zero (except "0x0"), no sign, at most {@code bits} bits.
+     *
+     * @throws IllegalArgumentException where hexutil refuses
+     */
+    public static java.math.BigInteger quantity(String s, int bits) {
+        if (s == null || s.length() < 3 || s.charAt(0) != '0' || s.charAt(1) != 'x' && s.charAt(1) != 'X') {
+            throw new IllegalArgumentException("hex quantity needs a 0x prefix and a digit");
+        }
+        if (s.length() > 3 && s.charAt(2) == '0') {
+            throw new IllegalArgumentException("hex number with leading zero digits");
+        }
+        for (int i = 2; i < s.length(); i++) {
+            if (digit(s.charAt(i)) < 0) {
+                throw new IllegalArgumentException("invalid hex string");
+            }
+        }
+        java.math.BigInteger v = new java.math.BigInteger(s.substring(2), 16);
+        if (v.bitLength() > bits) {
+            throw new IllegalArgumentException("hex number > " + bits + " bits");
+        }
+        return v;
+    }
+
     /** ASCII hex digit value, -1 otherwise ({@link Character#digit} would accept Unicode digits). */
     static int digit(char c) {
         if (c >= '0' && c <= '9') return c - '0';

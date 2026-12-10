@@ -40,6 +40,9 @@ public final class RemoteContextLoader {
     static final int MAX_CONTEXT_BYTES = 1 << 20;
     /** HTTP requests of one fetch: redirects and Link rel=alternate hops. */
     static final int MAX_CONTEXT_REQUESTS = 16;
+    /** net/http's default: the 11th redirect response stops the client. */
+    private static final int MAX_REDIRECTS = 10;
+    private static final java.util.Set<Integer> REDIRECTS = java.util.Set.of(301, 302, 303, 307, 308);
     /** The cache holds bytes, so this bounds it to 64 MiB. */
     static final int MAX_CACHED_CONTEXTS = 64;
 
@@ -77,6 +80,7 @@ public final class RemoteContextLoader {
      * time, size, scheme and request limits still apply. null restores the default.
      */
     public static void setHttpClient(HttpClient client) {
+        if (client != null) BoundedHttp.requireNoRedirects(client); // redirects are followed by the loader, counted
         current = new RemoteContextLoader(client == null ? DEFAULT_CLIENT : client);
     }
 
@@ -114,6 +118,7 @@ public final class RemoteContextLoader {
         URI uri = httpUri(rawUrl);
         long deadline = System.nanoTime() + fetchTimeout.toNanos();
         boolean checkAddress = client == DEFAULT_CLIENT;
+        int redirects = 0;
         for (int requests = 1; ; requests++) {
             if (requests > MAX_CONTEXT_REQUESTS) {
                 throw new JsonLdLimitException(Kind.REQUESTS, "context fetch made too many requests");
@@ -143,24 +148,23 @@ public final class RemoteContextLoader {
             }
             try (InputStream in = res.body()) {
                 // json-gold-style loaders load an alternate themselves, so every one is scheme-checked.
-                List<URI> alternates = new ArrayList<>();
-                for (String target : alternateTargets(res.headers())) alternates.add(httpTarget(uri, target));
+                for (String target : alternateTargets(res.headers())) httpTarget(uri, target);
 
                 int status = res.status();
-                if (status >= 300 && status < 400) {
-                    String loc = res.headers().firstValue("location").orElseThrow(() -> new IOException("redirect without Location"));
-                    uri = httpTarget(uri, loc);
+                // net/http follows 301, 302, 303, 307 and 308 with a Location, at most 10 times; any other status is final
+                if (REDIRECTS.contains(status) && res.headers().firstValue("location").isPresent()) {
+                    if (++redirects > MAX_REDIRECTS) throw new IOException("stopped after " + MAX_REDIRECTS + " redirects");
+                    uri = httpTarget(uri, res.headers().firstValue("location").get());
                     continue;
                 }
                 if (status != 200) throw new IOException("status " + status);
 
-                String type = res.headers().firstValue("content-type").orElse("").toLowerCase(Locale.ROOT);
-                int semi = type.indexOf(';');
-                if (semi >= 0) type = type.substring(0, semi);
-                type = type.trim();
-                boolean ldJson = type.equals("application/ld+json");
-                if (!ldJson && !alternates.isEmpty()) {
-                    uri = alternates.get(0);
+                // json-gold: the first Link rel=alternate of type application/ld+json replaces a document whose
+                // raw Content-Type is not application/json or application/<x>+json (parameters included)
+                String type = res.headers().firstValue("content-type").orElse("");
+                String alternate = firstAlternate(res.headers());
+                if (!type.matches("application/(\\w*\\+)?json") && alternate != null) {
+                    uri = httpTarget(uri, alternate);
                     continue;
                 }
                 // Any other type is parsed as JSON too (json-gold does the same); a non-JSON body fails the parse below.
@@ -215,6 +219,17 @@ public final class RemoteContextLoader {
     private static final Pattern LINK = Pattern.compile("<([^>]*)>([^,]*)");
     private static final Pattern REL_ALTERNATE = Pattern.compile("(?i)rel\\s*=\\s*\"?alternate\"?(?=[\\s;\"]|$)");
     private static final Pattern TYPE_LD = Pattern.compile("(?i)type\\s*=\\s*\"?application/ld\\+json\"?");
+
+    /** json-gold reads only the first rel=alternate link, and follows it only when it is application/ld+json. */
+    private static String firstAlternate(HttpHeaders headers) {
+        for (String value : headers.allValues("link")) {
+            Matcher m = LINK.matcher(value);
+            while (m.find()) {
+                if (REL_ALTERNATE.matcher(m.group(2)).find()) return TYPE_LD.matcher(m.group(2)).find() ? m.group(1) : null;
+            }
+        }
+        return null;
+    }
 
     private static List<String> alternateTargets(HttpHeaders headers) {
         List<String> out = new ArrayList<>();

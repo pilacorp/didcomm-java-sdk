@@ -160,6 +160,26 @@ class HttpTransportTest {
         assertEquals("{\"id\":\"x\"}", new String(new HttpTransport(base, client).resolve("did:example:sp")));
     }
 
+    /** Go's safehttp.Get wraps CheckRedirect of any client: a client that follows redirects would skip every rule. */
+    @Test
+    void aClientThatFollowsRedirectsIsRefused() {
+        HttpClient follows = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build();
+        assertThrows(IllegalArgumentException.class, () -> new HttpTransport(base, follows));
+        assertThrows(IllegalArgumentException.class, () -> BoundedHttp.jdk(follows));
+    }
+
+    /** mime.ParseMediaType: a parameter without a value or a repeated one with another value is an error. */
+    @Test
+    void contentTypeIsReadLikeGo() throws Exception {
+        reply("/1.0/identifiers/did:example:ok", 200, "application/json; charset=utf-8", "{}");
+        reply("/1.0/identifiers/did:example:bare", 200, "application/json; charset", "{}");
+        reply("/1.0/identifiers/did:example:dup", 200, "application/json; a=1; a=2", "{}");
+        HttpTransport t = new HttpTransport(base, client);
+        assertEquals("{}", new String(t.resolve("did:example:ok")));
+        assertEquals(Kind.CONTENT_TYPE_NOT_ACCEPTED, assertThrows(Failure.class, () -> t.resolve("did:example:bare")).kind());
+        assertEquals(Kind.CONTENT_TYPE_NOT_ACCEPTED, assertThrows(Failure.class, () -> t.resolve("did:example:dup")).kind());
+    }
+
     @Test
     void defaultClientRefusesALocalAddress() {
         Failure e = assertThrows(Failure.class, () -> new HttpTransport(base).resolve(DID));

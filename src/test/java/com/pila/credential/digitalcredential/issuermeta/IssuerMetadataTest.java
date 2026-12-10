@@ -84,6 +84,14 @@ class IssuerMetadataTest {
         assertEquals(List.of(), IssuerKeyResolver.multi(no, yes, broken).keys("x"));
         assertThrows(java.io.IOException.class, () -> IssuerKeyResolver.multi(no, broken, yes).keys("x"));
         assertThrows(IssuerNotSupportedException.class, () -> IssuerKeyResolver.multi(no, no).keys("x"));
+        // Go multi.go: the reasons of the resolvers that declined are joined
+        assertEquals("issuerkey: no resolver accepts this issuer: no; no", assertThrows(IssuerNotSupportedException.class,
+                () -> IssuerKeyResolver.multi(no, no).keys("x")).getMessage());
+        IssuerKeyResolver bare = iss -> {
+            throw new IssuerNotSupportedException("");
+        };
+        assertEquals("issuerkey: no resolver accepts this issuer", assertThrows(IssuerNotSupportedException.class,
+                () -> IssuerKeyResolver.multi(bare).keys("x")).getMessage());
         Thread.currentThread().interrupt();
         assertThrows(InterruptedException.class, () -> IssuerKeyResolver.multi(broken).keys("x"));
         Thread.interrupted();

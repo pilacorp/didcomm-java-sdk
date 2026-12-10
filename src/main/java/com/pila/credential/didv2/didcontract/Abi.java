@@ -54,11 +54,20 @@ public final class Abi {
     }
 
     public static byte[] bytes32Word(String hex) {
-        byte[] b = Hex.decode(hex);
+        byte[] b = Hex.decodeGo(hex); // Go hexToBytes32: only a lower-case "0x" is trimmed
         if (b.length != 32) {
             throw new IllegalArgumentException("length must be 32 bytes, got " + b.length);
         }
         return b;
+    }
+
+    /** {@link #bytes32Word(String)} with Go's "invalid docHash: " style prefix on the refusal. */
+    public static byte[] bytes32Word(String what, String hex) {
+        try {
+            return bytes32Word(hex);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("invalid " + what + ": " + e.getMessage(), e);
+        }
     }
 
     public static List<WriterAnchor> decodeWriterLog(String writerTopic, byte[] data) {

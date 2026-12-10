@@ -39,6 +39,14 @@ class InternalsTest {
                 "https://[1.2.3.4]/", "https://[zz::]/")) {
             assertFalse(Uris.valid(bad), bad);
         }
+        // netip.ParseAddr: the dotted tail of an IPv6 literal has no leading zeros
+        assertTrue(Uris.valid("https://[::ffff:1.2.3.4]/"));
+        for (String bad : List.of("https://[::ffff:01.2.3.4]/", "https://[::ffff:1.2.3.256]/", "https://[::ffff:1.2.3]/")) {
+            assertFalse(Uris.valid(bad), bad);
+        }
+        // java.net.URI has no host for a name with "_", which Go fetches
+        assertTrue(Uris.parts(java.net.URI.create("https://my_host.example:8443/x")).fetchable(false));
+        assertEquals("my_host.example", Uris.parts(java.net.URI.create("https://my_host.example/x")).host());
         assertFalse(Uris.check("https:///x"));
         assertFalse(Uris.check("https:x"));
         assertFalse(Uris.check("HTTP://@/"));

@@ -69,10 +69,10 @@ public final class EthereumDIDRegistry {
         String from = Secp256k1.addressFromPrivate(key);
         byte[] data = callData(prepareAttributeInputs(from, ATTRIBUTE_NAME, value));
         long nonce = rpc.pendingNonceAt(from).longValueExact();
-        BigInteger gasPrice = quantity(rpc.call("eth_gasPrice"), "eth_gasPrice");
+        BigInteger gasPrice = quantity(rpc.call("eth_gasPrice"), "eth_gasPrice", 256);
         BigInteger gas = quantity(rpc.call("eth_estimateGas", Map.of("from", from, "to", contract,
                 "gasPrice", "0x" + gasPrice.toString(16), "value", "0x0", "input", Hex.encode0x(data))),
-                "eth_estimateGas");
+                "eth_estimateGas", 64);
         return sign(key, data, nonce, gas.longValueExact(), gasPrice);
     }
 
@@ -82,11 +82,15 @@ public final class EthereumDIDRegistry {
         return new SubmitDIDTX(tx.txHex, tx.txHash);
     }
 
-    private static BigInteger quantity(JsonNode n, String what) throws Exception {
-        if (!n.isTextual() || !n.asText().startsWith("0x") || n.asText().length() < 3) {
+    private static BigInteger quantity(JsonNode n, String what, int bits) throws Exception {
+        if (!n.isTextual()) {
             throw new Exception("rpc: " + what + " result is not a hex quantity");
         }
-        return new BigInteger(n.asText().substring(2), 16);
+        try {
+            return Hex.quantity(n.asText(), bits); // hexutil.Big (256 bits) or hexutil.Uint64
+        } catch (IllegalArgumentException e) {
+            throw new Exception("rpc: " + what + " result is not a hex quantity: " + e.getMessage(), e);
+        }
     }
 
     /** setAttribute(address identity, bytes32 name, bytes value, uint256 validity). */

@@ -116,6 +116,10 @@ public final class Uris {
 
     /** The same pieces of a {@code java.net.URI}, for redirect targets. */
     public static Parts parts(URI u) {
+        if (u.getScheme() != null && u.getHost() == null && u.getRawAuthority() != null) {
+            // java.net.URI leaves the host null for a name such as my_host.example; the string splitter reads it
+            return parts(u.getScheme() + "://" + u.getRawAuthority() + (u.getRawPath() == null ? "" : u.getRawPath()));
+        }
         String host = u.getHost();
         if (host != null && host.startsWith("[") && host.endsWith("]")) {
             host = host.substring(1, host.length() - 1);
@@ -184,6 +188,14 @@ public final class Uris {
     static boolean ipv6(String s) {
         if (s.indexOf(':') < 0 || !s.chars().allMatch(c -> hex((char) c) || c == ':' || c == '.')) {
             return false;
+        }
+        int dot = s.indexOf('.');
+        if (dot >= 0) { // netip.ParseAddr: the dotted tail is an IPv4 address of four decimal octets without leading zeros
+            String v4 = s.substring(s.lastIndexOf(':') + 1);
+            if (!v4.matches("(0|[1-9][0-9]{0,2})(\\.(0|[1-9][0-9]{0,2})){3}")
+                    || java.util.Arrays.stream(v4.split("\\.")).anyMatch(o -> Integer.parseInt(o) > 255)) {
+                return false;
+            }
         }
         try {
             InetAddress.getByName(s);

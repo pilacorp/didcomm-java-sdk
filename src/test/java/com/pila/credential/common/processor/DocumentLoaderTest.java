@@ -435,6 +435,56 @@ class DocumentLoaderTest {
         }
     }
 
+    /** net/http follows only 301, 302, 303, 307 and 308, at most 10 times (Go document_loader.go uses its client). */
+    @Test
+    void followsOnlyTheFiveRedirectStatusesUpToTen() throws Exception {
+        try (Server srv = new Server(ex -> {
+            String[] seg = ex.getRequestURI().getPath().split("/"); // /<kind>/<n>
+            int n = seg.length > 2 ? Integer.parseInt(seg[2]) : 0;
+            int limit = seg.length > 1 && seg[1].equals("b") ? 11 : 10;
+            if (seg.length > 1 && seg[1].equals("s300")) {
+                ex.getResponseHeaders().set("Location", "/ok");
+                respond(ex, 300, null, "");
+            } else if (seg.length > 1 && seg[1].equals("s301")) {
+                ex.getResponseHeaders().set("Location", "/ok");
+                respond(ex, 301, null, "");
+            } else if (seg.length > 1 && (seg[1].equals("a") || seg[1].equals("b")) && n < limit) {
+                ex.getResponseHeaders().set("Location", "/" + seg[1] + "/" + (n + 1));
+                respond(ex, 302, null, "");
+            } else {
+                writeContext(ex, "term");
+            }
+        }).useTestClient()) {
+            assertDoesNotThrow(() -> RemoteContextLoader.current().load(srv.url + "/s301"));
+            assertDoesNotThrow(() -> RemoteContextLoader.current().load(srv.url + "/a/0"), "10 redirects are followed");
+            loadFailure(srv.url + "/s300"); // 300 is not a redirect for net/http: its status is the answer
+            loadFailure(srv.url + "/b/0"); // the 11th redirect stops the client
+        }
+    }
+
+    /** json-gold: the first Link rel=alternate of type application/ld+json replaces a document whose raw Content-Type is not json. */
+    @Test
+    void alternateReplacesOnlyANonJsonContentType() throws Exception {
+        try (Server srv = new Server(ex -> {
+            String path = ex.getRequestURI().getPath();
+            if (path.equals("/alt")) {
+                writeContext(ex, "alt");
+                return;
+            }
+            ex.getResponseHeaders().set("Link", "</alt>; rel=\"alternate\"; type=\"application/ld+json\"");
+            String type = path.equals("/json") ? "application/json" : path.equals("/plusjson") ? "application/x+json"
+                    : path.equals("/param") ? "application/ld+json; charset=utf-8" : "text/html";
+            respond(ex, 200, type, "{\"@context\":{\"doc\":\"https://example.org/doc\"}}");
+        }).useTestClient()) {
+            for (String own : List.of("/json", "/plusjson")) {
+                assertTrue(new String(RemoteContextLoader.current().load(srv.url + own).raw()).contains("\"doc\""), own);
+            }
+            for (String replaced : List.of("/param", "/html")) { // the parameter keeps "application/ld+json; ..." from matching
+                assertTrue(new String(RemoteContextLoader.current().load(srv.url + replaced).raw()).contains("\"alt\""), replaced);
+            }
+        }
+    }
+
     // DI-193
     @Test
     void unparsableAlternateIsRefused() throws Exception {

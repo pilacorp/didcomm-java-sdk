@@ -12,7 +12,6 @@ import java.net.http.HttpHeaders;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.function.BiPredicate;
 
@@ -86,8 +85,8 @@ public final class SafeFetch {
             throw new BoundedHttp.StatusException(res.status());
         }
         if (!l.anyContentType()) {
-            String type = res.headers().firstValue("content-type").orElse("").split(";", 2)[0].trim();
-            if (mediaTypes.stream().noneMatch(type.toLowerCase(Locale.ROOT)::equals)) {
+            String type = BoundedHttp.mediaType(res.headers().firstValue("content-type").orElse("")); // Go mime.ParseMediaType
+            if (type == null || mediaTypes.stream().noneMatch(type::equalsIgnoreCase)) {
                 throw new Failure(Kind.CONTENT_TYPE_NOT_ACCEPTED,
                         "safehttp: content type is not " + String.join(" or ", mediaTypes));
             }

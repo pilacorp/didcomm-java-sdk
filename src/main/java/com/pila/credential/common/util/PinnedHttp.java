@@ -53,16 +53,30 @@ public final class PinnedHttp {
             java.util.function.Predicate<InetAddress> allowed) throws IOException {
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
         boolean tls = scheme.equals("https");
-        if ((!tls && !scheme.equals("http")) || uri.getHost() == null) {
+        String host = uri.getHost();
+        int explicitPort = uri.getPort();
+        if (host == null && uri.getRawAuthority() != null) { // java.net.URI leaves the host null for a name with "_"
+            String a = uri.getRawAuthority();
+            a = a.substring(a.lastIndexOf('@') + 1);
+            int colon = a.lastIndexOf(':');
+            if (colon >= 0 && a.substring(colon + 1).matches("[0-9]{1,5}")) {
+                explicitPort = Integer.parseInt(a.substring(colon + 1));
+                a = a.substring(0, colon);
+            }
+            host = a.isEmpty() ? null : a;
+        }
+        if ((!tls && !scheme.equals("http")) || host == null) {
             throw new IOException("not an http(s) URL");
         }
-        String host = uri.getHost();
+        String hostHeader = host + (explicitPort >= 0 ? ":" + explicitPort : "");
         if (host.startsWith("[") && host.endsWith("]")) host = host.substring(1, host.length() - 1);
-        int port = uri.getPort() >= 0 ? uri.getPort() : tls ? 443 : 80;
-        InetAddress[] addrs = resolve(host, deadline);
-        for (InetAddress a : addrs) {
-            if (!allowed.test(a)) throw new Failure(Kind.ADDRESS_BLOCKED, "address is not globally reachable");
+        int port = explicitPort >= 0 ? explicitPort : tls ? 443 : 80;
+        // Go's dialer refuses a non-public address per attempt (Dialer.Control) and goes on to the next one
+        List<InetAddress> addrs = new ArrayList<>();
+        for (InetAddress a : resolve(host, deadline)) {
+            if (allowed.test(a)) addrs.add(a);
         }
+        if (addrs.isEmpty()) throw new Failure(Kind.ADDRESS_BLOCKED, "address is not globally reachable");
         Socket sock = connect(addrs, port, deadline);
         ScheduledFuture<?> stop = WATCHDOG.schedule(() -> closeQuietly(sock), Math.max(0, deadline - System.nanoTime()),
                 TimeUnit.NANOSECONDS);
@@ -79,8 +93,8 @@ public final class PinnedHttp {
             URI ascii = URI.create(uri.toASCIIString()); // non-ASCII path/query goes out as %XX (UTF-8), like Go
             String path = (ascii.getRawPath() == null || ascii.getRawPath().isEmpty() ? "/" : ascii.getRawPath())
                     + (ascii.getRawQuery() == null ? "" : "?" + ascii.getRawQuery());
-            StringBuilder req = new StringBuilder("GET ").append(path).append(" HTTP/1.1\r\nHost: ").append(uri.getHost())
-                    .append(uri.getPort() >= 0 ? ":" + uri.getPort() : "").append("\r\nConnection: close\r\n");
+            StringBuilder req = new StringBuilder("GET ").append(path).append(" HTTP/1.1\r\nHost: ").append(hostHeader)
+                    .append("\r\nConnection: close\r\n");
             headers.forEach((k, v) -> req.append(k).append(": ").append(v.replaceAll("[\\r\\n]", " ")).append("\r\n"));
             io.getOutputStream().write(req.append("\r\n").toString().getBytes(StandardCharsets.US_ASCII));
             io.getOutputStream().flush();
@@ -142,7 +156,7 @@ public final class PinnedHttp {
         }
     }
 
-    private static Socket connect(InetAddress[] addrs, int port, long deadline) throws IOException {
+    private static Socket connect(List<InetAddress> addrs, int port, long deadline) throws IOException {
         IOException last = null;
         for (InetAddress a : addrs) {
             long leftMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
@@ -162,14 +176,18 @@ public final class PinnedHttp {
         throw last != null ? last : new IOException("no address");
     }
 
-    private static InputStream body(InputStream in, int status, HttpHeaders h) {
+    private static InputStream body(InputStream in, int status, HttpHeaders h) throws IOException {
         if (status / 100 == 1 || status == 204 || status == 304) return InputStream.nullInputStream();
         if (h.firstValue("transfer-encoding").map(v -> v.toLowerCase(Locale.ROOT).contains("chunked")).orElse(false)) {
             return new Chunked(in);
         }
-        var len = h.firstValue("content-length");
-        if (len.isPresent() && len.get().matches("\\d{1,15}")) return new Limited(in, Long.parseLong(len.get()));
-        return in; // Connection: close, read to EOF
+        List<String> lens = h.allValues("content-length");
+        if (lens.isEmpty()) return in; // Connection: close, read to EOF
+        // Go: several Content-Length headers must agree, and the value is plain digits ("5, 6" and "+2" are refused)
+        if (lens.stream().map(String::strip).distinct().count() != 1 || !lens.get(0).strip().matches("[0-9]{1,18}")) {
+            throw new IOException("bad Content-Length");
+        }
+        return new Limited(in, Long.parseLong(lens.get(0).strip()));
     }
 
     private static String readLine(InputStream in, int[] budget) throws IOException {
@@ -234,11 +252,11 @@ public final class PinnedHttp {
                 String size = readLine(in, new int[] {0});
                 if (size.isEmpty()) size = readLine(in, new int[] {0}); // CRLF after the previous chunk
                 int semi = size.indexOf(';');
-                try {
-                    left = Long.parseLong((semi >= 0 ? size.substring(0, semi) : size).trim(), 16);
-                } catch (NumberFormatException e) {
+                String hex = semi >= 0 ? size.substring(0, semi) : size.replaceAll("[ \\t]+$", "");
+                if (!hex.matches("[0-9a-fA-F]{1,15}")) { // Go: hex digits only, no sign, no space, at most 64 bits
                     throw new IOException("malformed chunk size");
                 }
+                left = Long.parseLong(hex, 16);
                 if (left == 0) {
                     done = true;
                     return false;

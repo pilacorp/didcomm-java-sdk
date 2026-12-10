@@ -12,8 +12,6 @@ public class VerificationMethodResolver implements CredentialResolver {
     private final String baseURL;
     private static final ObjectMapper objectMapper = new ObjectMapper();
     private static final int HTTP_TIMEOUT_MS = 10000;
-    /** Java-only safety bound: a DID document is small, Go would read any length. */
-    static final int MAX_DOCUMENT_BYTES = 4 << 20;
     private static final java.net.http.HttpClient DEFAULT_HTTP = java.net.http.HttpClient.newBuilder()
             .followRedirects(java.net.http.HttpClient.Redirect.NEVER)
             .connectTimeout(java.time.Duration.ofMillis(HTTP_TIMEOUT_MS)).build();
@@ -26,6 +24,9 @@ public class VerificationMethodResolver implements CredentialResolver {
 
     /** Uses the given client for DID lookups (Go {@code WithHTTPClient}); default is {@link HttpURLConnection}. */
     public VerificationMethodResolver withHttpClient(java.net.http.HttpClient client) {
+        if (client != null) {
+            com.pila.credential.common.util.BoundedHttp.requireNoRedirects(client); // redirects are followed here, counted
+        }
         this.httpClient = client;
         return this;
     }
@@ -71,10 +72,10 @@ public class VerificationMethodResolver implements CredentialResolver {
         }
 
         // Go's http.Client{Timeout: 10s} bounds the whole exchange, body included, and follows up to 10 redirects
-        // (the 10th stops it). The size cap is Java-only: Go reads the whole body.
+        // (the 10th stops it). No size cap: Go reads the whole body.
         com.pila.credential.common.util.BoundedHttp.Response resp = com.pila.credential.common.util.BoundedHttp.get(
                 httpClient != null ? httpClient : DEFAULT_HTTP, uri, java.util.Map.of(),
-                java.time.Duration.ofMillis(HTTP_TIMEOUT_MS), 9, MAX_DOCUMENT_BYTES, null);
+                java.time.Duration.ofMillis(HTTP_TIMEOUT_MS), 9, Integer.MAX_VALUE, null);
         if (resp.status() != 200) {
             throw new Exception("DID resolver API returned non-200 status: " + resp.status());
         }
