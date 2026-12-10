@@ -93,6 +93,10 @@ public class Crypto {
         if (sig.length != 64 && sig.length != 65) {
             throw new Exception("invalid signature length: got " + sig.length + ", want 64 or 65 bytes");
         }
+        // Go #236: a 65th byte must be a real recovery id, so a proof has one spelling.
+        if (sig.length == 65 && sig[64] != 0 && sig[64] != 1 && sig[64] != 27 && sig[64] != 28) {
+            throw new Exception("invalid signature recovery byte: got " + (sig[64] & 0xff) + ", want 0, 1, 27 or 28");
+        }
         return verifyEcdsaRaw(publicKey, digest32, extract(sig, 0, 64));
     }
 
@@ -150,7 +154,7 @@ public class Crypto {
         }
         byte[] signature;
         try {
-            signature = com.pila.credential.common.util.Base64Url.decode(parts[2]);
+            signature = com.pila.credential.common.util.Base64Url.decodeStrict(parts[2]); // Go: RawURLEncoding.Strict()
         } catch (IllegalArgumentException e) {
             throw new Exception("failed to extract signature and message from JWT: failed to decode signature", e);
         }

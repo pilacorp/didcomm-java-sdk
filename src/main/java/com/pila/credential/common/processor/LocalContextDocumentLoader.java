@@ -121,12 +121,18 @@ public final class LocalContextDocumentLoader implements DocumentLoader {
     }
 
     private static byte[] readClasspath(String resourcePath) throws JsonLdError {
-        ClassLoader cl = Thread.currentThread().getContextClassLoader();
-        try (InputStream in = cl.getResourceAsStream(resourcePath)) {
-            return in == null ? null : in.readAllBytes();
-        } catch (IOException e) {
-            throw new JsonLdError(JsonLdErrorCode.LOADING_DOCUMENT_FAILED, e.getMessage());
+        // The SDK's own loader first (Go embeds these files): a thread whose context loader cannot see the
+        // jar, or has none, must not fall back to the network. The context loader is only a second chance.
+        ClassLoader tccl = Thread.currentThread().getContextClassLoader();
+        for (ClassLoader cl : new ClassLoader[] {LocalContextDocumentLoader.class.getClassLoader(), tccl}) {
+            if (cl == null) continue;
+            try (InputStream in = cl.getResourceAsStream(resourcePath)) {
+                if (in != null) return in.readAllBytes();
+            } catch (IOException e) {
+                throw new JsonLdError(JsonLdErrorCode.LOADING_DOCUMENT_FAILED, e.getMessage());
+            }
         }
+        return null;
     }
 
     private static Optional<String> toConventionalClasspathPath(URI url) {

@@ -101,6 +101,81 @@ class ReviewFollowUpTest {
                 com.pila.credential.didv2.Documents.hashDIDDocument(doc));
     }
 
+    /** Go's DIDDocument.Hash() (go-credential-sdk v1.14.1) for the same JSON: keys that differ by lone surrogates merge at every depth. */
+    @Test
+    void didDocumentHashMergesLoneSurrogateKeysInArraysAndJwk() throws Exception {
+        String base = "{\"@context\":[\"https://www.w3.org/ns/did/v1\"],\"id\":\"did:example:a\",\"controller\":\"did:example:c\","
+                + "\"verificationMethod\":%s,\"authentication\":[],\"assertionMethod\":[],\"didDocumentMetadata\":%s}";
+        String jwkVm = "[{\"id\":\"did:example:a#k\",\"type\":\"JsonWebKey2020\",\"controller\":\"did:example:a\","
+                + "\"publicKeyJwk\":{\"kty\":\"EC\",\"\\ud800\":1,\"\\udbff\":2,\"l\":[{\"z\\ud800\":3,\"z\\udc00\":4}]}}]";
+        String[][] cases = {
+                {"[]", "{\"arr\":[{\"\\ud800\":1,\"\\udbff\":2}]}",
+                        "0x58cc9006e07766f97f1159d1cb098640b58d0273efbabddc70b3cab4e66eb902"},
+                {"[]", "{\"a\":[{\"a\\ud800\":1,\"a\\udc00\":2}],\"b\":{\"x\":[[{\"\\udbff\":1,\"\\ud800\":2}]]}}",
+                        "0x83117018536726bd5520d0587a1ae3ffd54e3375c54f1aed595bf5d1f846eddc"},
+                {jwkVm, "{}", "0xba66371ff2172679723bb60a2dc2ce0c2bb51846efdd61b3203a45e1e86544c8"}};
+        for (String[] c : cases) {
+            var doc = new com.fasterxml.jackson.databind.ObjectMapper().readValue(base.formatted(c[0], c[1]),
+                    com.pila.credential.common.verificationmethod.DIDDocument.class);
+            assertEquals(c[2], com.pila.credential.didv2.Documents.hashDIDDocument(doc), c[1]);
+        }
+    }
+
+    /** Go json.Marshal fails on NaN and Inf; Jackson wrote the string "NaN" and it was hashed. */
+    @Test
+    void didDocumentHashRefusesNonFiniteMetadata() {
+        for (double bad : new double[] {Double.NaN, Double.POSITIVE_INFINITY}) {
+            var doc = new com.pila.credential.common.verificationmethod.DIDDocument();
+            doc.setId("did:example:a");
+            doc.setDidDocumentMetadata(Map.of("n", java.util.List.of(bad)));
+            assertThrows(Exception.class, () -> com.pila.credential.didv2.Documents.hashDIDDocument(doc));
+        }
+    }
+
+    /** Go's numbers (strconv shortest) on every JDK: Double.toString is shortest only from JDK 19 (JDK-4511638). */
+    @Test
+    void shortestDigitsDoNotDependOnTheJdk() throws Exception {
+        assertEquals("9147391385328943000", com.pila.credential.didv2.Rfc8785.numberToJson(9147391385328943000.0));
+        assertEquals("9.147391385328943e+18", Processor.goFloatV(9147391385328943000.0)); // Go's %v
+        assertEquals("1e+23", com.pila.credential.didv2.Rfc8785.numberToJson(1e23));
+        assertEquals("1e+23", Processor.goFloatV(1e23));
+        assertEquals("5e-324", com.pila.credential.didv2.Rfc8785.numberToJson(Double.MIN_VALUE));
+        java.util.Random rnd = new java.util.Random(7);
+        for (int i = 0; i < 20000; i++) {
+            double a = i < 2046 ? Math.scalb(1.0, i - 1022) : Math.abs(Double.longBitsToDouble(rnd.nextLong()));
+            if (Double.isNaN(a) || Double.isInfinite(a) || a == 0) continue;
+            java.math.BigDecimal s = Processor.shortestDecimal(a);
+            assertEquals(a, s.doubleValue(), String.valueOf(a));
+            java.math.BigDecimal t = new java.math.BigDecimal(Double.toString(a)).stripTrailingZeros();
+            assertTrue(s.precision() <= t.precision(), String.valueOf(a));
+            if (Runtime.version().feature() >= 19 && t.precision() > 2) {
+                assertEquals(0, t.compareTo(s), String.valueOf(a)); // the JDK's own is shortest there
+            }
+        }
+    }
+
+    /** Expected lines are go-credential-sdk's CanonicalizeDocument ("legacy") and Canonicalize output (go1.26, json-gold v0.7.0). */
+    @Test
+    void negativeZeroSurvivesLikeGo() throws Exception {
+        String dbl = "{\"@type\":\"http://www.w3.org/2001/XMLSchema#double\",\"@id\":\"http://ex.org/d\"}";
+        String ctx = "{\"@context\":{\"@vocab\":\"http://ex.org/\",\"d\":" + dbl + "},\"@id\":\"http://ex.org/s\",";
+        String xsd = "^^<http://www.w3.org/2001/XMLSchema#";
+        String s = "<http://ex.org/s> <http://ex.org/";
+        Map<String, Object> neg = com.pila.credential.common.util.GoJson.parseObject(
+                (ctx + "\"d\":-0.0,\"n\":-0,\"m\":-0.0}").getBytes(StandardCharsets.UTF_8));
+        assertEquals(s + "d> \"-0.0E0\"" + xsd + "double> .\n" + s + "m> \"0\"" + xsd + "integer> .\n"
+                + s + "n> \"0\"" + xsd + "integer> .\n",
+                new String(Processor.canonicalizeDocumentNativeTypes(neg), StandardCharsets.UTF_8));
+        assertEquals(s + "d> \"-0\" .\n" + s + "m> \"-0\" .\n" + s + "n> \"-0\" .\n",
+                new String(Processor.canonicalizeDocument(neg), StandardCharsets.UTF_8));
+        Map<String, Object> pos = com.pila.credential.common.util.GoJson.parseObject(
+                (ctx + "\"d\":0,\"n\":0.0}").getBytes(StandardCharsets.UTF_8));
+        assertEquals(s + "d> \"0.0E0\"" + xsd + "double> .\n" + s + "n> \"0\"" + xsd + "integer> .\n",
+                new String(Processor.canonicalizeDocumentNativeTypes(pos), StandardCharsets.UTF_8));
+        assertEquals(s + "d> \"0\" .\n" + s + "n> \"0\" .\n",
+                new String(Processor.canonicalizeDocument(pos), StandardCharsets.UTF_8));
+    }
+
     private static String canonJson(String json) throws Exception {
         var om = new com.fasterxml.jackson.databind.ObjectMapper();
         Map<String, Object> ctx = new java.util.LinkedHashMap<>();
@@ -140,6 +215,147 @@ class ReviewFollowUpTest {
         assertEquals(p + "1.0E-1\"" + rdfJson, canonJson("0.1"));
         assertEquals(p + "JSON Canonicalization error Unexpected EOF reached\"" + rdfJson, canonJson("[]"));
         assertEquals(p + "JSON Canonicalization error Expected '{' but got 's'\"" + rdfJson, canonJson("\"str\""));
+        // a string that holds an array is canonicalized too (json-gold passes it to Transform, which takes arrays)
+        assertEquals(p + "[1]\"" + rdfJson, canonJson("\"[1]\""));
+        assertNotEquals(canonJson("\"[1]\""), canonJson("\"[999]\""));
+        assertEquals(p + "[2,{\\\"a\\\":1,\\\"b\\\":2}]\"" + rdfJson, canonJson("\" [ 2.0 , {\\\"b\\\":2,\\\"a\\\":1} ] \""));
+    }
+
+    /** Go json.Unmarshal refuses a number float64 cannot hold; Jackson made it Infinity, then the string "Infinity". */
+    @Test
+    void goJsonRefusesNumbersOutOfFloat64Range() {
+        for (String bad : new String[] {"{\"name\":1e400}", "{\"a\":[2e999]}", "{\"a\":-1e400}", "{\"a\":1" + "0".repeat(400) + "}"}) {
+            assertThrows(java.io.IOException.class, () -> com.pila.credential.common.util.GoJson
+                    .parseObject(bad.getBytes(StandardCharsets.UTF_8)), bad);
+        }
+        assertDoesNotThrow(() -> com.pila.credential.common.util.GoJson
+                .parseObject("{\"a\":1e308,\"b\":1e-400}".getBytes(StandardCharsets.UTF_8)));
+    }
+
+    /** Go decodes an invalid UTF-8 byte inside a string as U+FFFD, one per byte; "-0" is float64 negative zero. */
+    @Test
+    void goJsonDecodesLikeGo() throws Exception {
+        byte[] raw = {'{', '"', 'a', '"', ':', '"', (byte) 0xff, (byte) 0xe2, (byte) 0x82, 'x', (byte) 0xed, (byte) 0xa0, (byte) 0x80, '"', '}'};
+        assertEquals("���x���",
+                com.pila.credential.common.util.GoJson.parseObject(raw).get("a"));
+        Map<String, Object> m = com.pila.credential.common.util.GoJson
+                .parseObject("{\"n\":-0,\"m\":[-0]}".getBytes(StandardCharsets.UTF_8));
+        assertEquals(-0.0, (Double) m.get("n"));
+        assertEquals(-0.0, (Double) ((java.util.List<?>) m.get("m")).get(0));
+        assertEquals(0, ((Number) com.pila.credential.common.util.GoJson
+                .parseObject("{\"n\":0}".getBytes(StandardCharsets.UTF_8)).get("n")).intValue());
+    }
+
+    /** Go #236: ecdsa hex signature byte 65 is 0, 1, 27 or 28 (crypto/ecdsa-rdfc-2019.go). */
+    @Test
+    void recoveryByteOfA65ByteHexSignatureIsChecked() throws Exception {
+        var own = new com.pila.credential.common.signer.P256SignerProvider("11".repeat(32)).getPublic();
+        for (String v : new String[] {"00", "01", "1b", "1c"}) {
+            assertFalse(com.pila.credential.common.crypto.Crypto.verifyEcdsaHex(own, "01".repeat(64) + v, new byte[32]), v);
+        }
+        for (String v : new String[] {"02", "05", "1a", "1d", "ff"}) {
+            assertThrows(Exception.class, () -> com.pila.credential.common.crypto.Crypto
+                    .verifyEcdsaHex(own, "01".repeat(64) + v, new byte[32]), v);
+        }
+    }
+
+    /** Go RawURLEncoding.Strict(): the unused low bits must be zero ("AB" and "AA" would be the same byte). */
+    @Test
+    void strictBase64UrlHasOneSpelling() {
+        assertArrayEquals(new byte[] {0}, com.pila.credential.common.util.Base64Url.decodeStrict("AA"));
+        assertArrayEquals(new byte[] {0}, com.pila.credential.common.util.Base64Url.decode("AB")); // lax, as Go's default
+        assertThrows(IllegalArgumentException.class, () -> com.pila.credential.common.util.Base64Url.decodeStrict("AB"));
+        assertThrows(IllegalArgumentException.class, () -> com.pila.credential.common.util.Base64Url.decodeStrict("AA=="));
+        assertArrayEquals(new byte[] {0}, com.pila.credential.common.util.Base64Url.decodeStrict("A\r\nA"));
+    }
+
+    /** A host default locale with its own digits (ar, fa, mr) must not change `revoked`, so not the DID document hash. */
+    @Test
+    void revokedTextIsAsciiUnderAnArabicLocale() throws Exception {
+        java.util.Locale saved = java.util.Locale.getDefault();
+        try {
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("ar-u-nu-arab"));
+            assertEquals("2025-01-02T03:04:05.5Z", com.pila.credential.didv2.Rfc3339Nano.format(
+                    java.time.Instant.parse("2025-01-02T03:04:05.500Z")));
+            assertEquals("2025-01-02T03:04:05.5+07:30", com.pila.credential.didv2.Rfc3339Nano.format(
+                    java.time.OffsetDateTime.parse("2025-01-02T03:04:05.500+07:30")));
+            assertEquals("2025-01-02T03:04:05.5-07:30", com.pila.credential.didv2.Rfc3339Nano.normalize("2025-01-02T3:04:05.50-07:30"));
+        } finally {
+            java.util.Locale.setDefault(saved);
+        }
+    }
+
+    /** Spring Boot fat jar + ForkJoinPool: the thread's context loader cannot see the SDK, or is null. */
+    @Test
+    void bundledContextsDoNotDependOnTheContextClassLoader() throws Exception {
+        Thread t = Thread.currentThread();
+        ClassLoader saved = t.getContextClassLoader();
+        try {
+            for (ClassLoader cl : new ClassLoader[] {new java.net.URLClassLoader(new java.net.URL[0], null), null}) {
+                t.setContextClassLoader(cl);
+                assertNotNull(LocalContextDocumentLoader.localBytes(java.net.URI.create("https://www.w3.org/ns/credentials/v2")));
+            }
+        } finally {
+            t.setContextClassLoader(saved);
+        }
+    }
+
+    private static Map<String, Object> langDoc(String ctxLang, String valueLang) {
+        Map<String, Object> ctx = new java.util.LinkedHashMap<>();
+        ctx.put("@vocab", "http://ex.org/");
+        if (ctxLang != null) ctx.put("@language", ctxLang);
+        Map<String, Object> doc = new java.util.LinkedHashMap<>();
+        doc.put("@context", ctx);
+        doc.put("@id", "http://ex.org/s");
+        doc.put("p", valueLang == null ? "Hello" : Map.of("@value", "Hello", "@language", valueLang));
+        return doc;
+    }
+
+    /** json-gold lowercases a tag (also a context's default) and keeps it; Titanium dropped what it thought ill-formed. */
+    @Test
+    void languageTagsAreLowercasedAndNeverDropped() throws Exception {
+        String want = "<http://ex.org/s> <http://ex.org/p> \"Hello\"@en-in .\n";
+        for (Map<String, Object> d : java.util.List.of(langDoc(null, "EN-IN"), langDoc("EN-IN", null))) {
+            assertEquals(want, new String(Processor.canonicalizeDocumentNativeTypes(d), StandardCharsets.UTF_8));
+            assertEquals(want, new String(Processor.canonicalizeDocument(d), StandardCharsets.UTF_8));
+        }
+        for (String bad : new String[] {"sgn-BE-FR", "i-klingon", "", "en-abcdefghi"}) {
+            assertThrows(Exception.class, () -> Processor.canonicalizeDocumentNativeTypes(langDoc(null, bad)), bad);
+            assertThrows(Exception.class, () -> Processor.canonicalizeDocument(langDoc(null, bad)), bad);
+        }
+    }
+
+    private static Map<String, Object> legacyVc(String context, String cccd, String type) {
+        Map<String, Object> subject = new java.util.LinkedHashMap<>();
+        subject.put("id", "did:example:subject");
+        subject.put("cccd", cccd);
+        Map<String, Object> doc = new java.util.LinkedHashMap<>();
+        doc.put("@context", java.util.List.of(context));
+        doc.put("type", java.util.List.of("VerifiableCredential", type));
+        doc.put("issuer", "did:example:issuer");
+        doc.put("credentialSubject", subject);
+        return doc;
+    }
+
+    /** Go #236 (canonicalize_lossless_test.go, legacy_hex_lossless_test.go): proofs refuse a claim no context defines. */
+    @Test
+    void legacyProofCanonicalizerRefusesUndefinedTerms() throws Exception {
+        String v1 = "https://www.w3.org/2018/credentials/v1";
+        // credentials/v1 does not define cccd: the lenient bytes drop it, so editing it changed nothing
+        assertArrayEquals(Processor.canonicalizeDocument(legacyVc(v1, "001", "VerifiableCredential")),
+                Processor.canonicalizeDocument(legacyVc(v1, "999", "VerifiableCredential")));
+        assertThrows(Exception.class, () -> Processor.canonicalizeDocumentLossless(legacyVc(v1, "001", "VerifiableCredential")));
+        com.pila.credential.common.jsonmap.JSONMap m = new com.pila.credential.common.jsonmap.JSONMap(legacyVc(v1, "001", "VerifiableCredential"));
+        assertThrows(Exception.class, m::canonicalize);
+        assertDoesNotThrow(m::canonicalizeFull); // the identity of a legacy VC stays lenient, as Go's Hash()
+        // fully defined terms: same bytes as before, so issued proofs still verify; an undefined *type* stays accepted
+        String ex = "https://www.w3.org/ns/credentials/examples/v2";
+        Map<String, Object> defined = legacyVc("https://www.w3.org/ns/credentials/v2", "001", "VerifiableCredential");
+        defined.put("@context", java.util.List.of("https://www.w3.org/ns/credentials/v2", ex));
+        assertArrayEquals(Processor.canonicalizeDocument(defined), Processor.canonicalizeDocumentLossless(defined));
+        Map<String, Object> relativeType = legacyVc(v1, "001", "IdentifyCredential");
+        ((Map<String, Object>) relativeType.get("credentialSubject")).remove("cccd");
+        assertDoesNotThrow(() -> Processor.canonicalizeDocumentLossless(relativeType));
     }
 
     @Test

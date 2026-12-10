@@ -50,7 +50,7 @@ public final class Rfc3339Nano {
                 throw new Exception("parsing time \"" + text + "\": time zone offset out of range");
             }
             if (total != 0) {
-                zone = m.group(8) + String.format("%02d:%02d", total / 3600, (total % 3600) / 60);
+                zone = m.group(8) + String.format(java.util.Locale.ROOT, "%02d:%02d", total / 3600, (total % 3600) / 60);
             }
         }
         String frac = m.group(7) == null ? "" : m.group(7);
@@ -58,7 +58,7 @@ public final class Rfc3339Nano {
             frac = frac.substring(0, 9);
         }
         frac = frac.replaceFirst("0+$", "");
-        return m.group(1) + "-" + m.group(2) + "-" + m.group(3) + "T" + String.format("%02d", Integer.parseInt(m.group(4))) + ":" + m.group(5) + ":"
+        return m.group(1) + "-" + m.group(2) + "-" + m.group(3) + "T" + String.format(java.util.Locale.ROOT, "%02d", Integer.parseInt(m.group(4))) + ":" + m.group(5) + ":"
                 + m.group(6) + (frac.isEmpty() ? "" : "." + frac) + zone;
     }
 
@@ -69,9 +69,9 @@ public final class Rfc3339Nano {
 
     /** Go time.Time.MarshalJSON, keeping the offset. */
     public static String format(OffsetDateTime at) {
-        String s = String.format("%04d-%02d-%02dT%02d:%02d:%02d", at.getYear(), at.getMonthValue(),
+        String s = String.format(java.util.Locale.ROOT, "%04d-%02d-%02dT%02d:%02d:%02d", at.getYear(), at.getMonthValue(),
                 at.getDayOfMonth(), at.getHour(), at.getMinute(), at.getSecond());
-        String frac = String.format("%09d", at.getNano()).replaceFirst("0+$", "");
+        String frac = String.format(java.util.Locale.ROOT, "%09d", at.getNano()).replaceFirst("0+$", "");
         if (!frac.isEmpty()) {
             s += "." + frac;
         }
@@ -80,6 +80,6 @@ public final class Rfc3339Nano {
             return s + "Z";
         }
         int abs = Math.abs(off);
-        return s + (off < 0 ? "-" : "+") + String.format("%02d:%02d", abs / 3600, (abs % 3600) / 60);
+        return s + (off < 0 ? "-" : "+") + String.format(java.util.Locale.ROOT, "%02d:%02d", abs / 3600, (abs % 3600) / 60);
     }
 }

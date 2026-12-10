@@ -27,8 +27,17 @@ public class Processor {
             throw new IllegalArgumentException("failed to canonicalize document: document is nil");
         }
         // "Compatible" canonicalizer: numbers/booleans are coerced to typed string
-        // literals. Used ONLY to verify pre-existing legacy hex proofs (SDK <= v1.7.0).
-        return canonicalizeStandardized(standardizeToJSONLD(doc));
+        // literals. Lenient like Go's CanonicalizeDocument: an undefined term is dropped, which is only for
+        // digests already anchored (hash/identity); proofs use canonicalizeDocumentLossless.
+        return canonicalizeStandardized(standardizeToJSONLD(doc), false);
+    }
+
+    /** Go {@code CanonicalizeDocumentLossless} (#236): the same bytes, but an undefined term is an error, as it was never signed. */
+    public static byte[] canonicalizeDocumentLossless(Map<String, Object> doc) throws Exception {
+        if (doc == null) {
+            throw new IllegalArgumentException("failed to canonicalize document: document is nil");
+        }
+        return canonicalizeStandardized(standardizeToJSONLD(doc), true);
     }
 
     /**
@@ -48,7 +57,7 @@ public class Processor {
         }
     }
 
-    private static byte[] canonicalizeStandardized(Map<String, Object> standardizedDoc) throws Exception {
+    private static byte[] canonicalizeStandardized(Map<String, Object> standardizedDoc, boolean lossless) throws Exception {
         return JsonLdLimits.guard("canonicalize document", () -> {
             String json = new ObjectMapper().writeValueAsString(standardizedDoc);
 
@@ -70,12 +79,16 @@ public class Processor {
             // canonicalizer stays lenient. Its loader is a fresh per-operation budget.
             JsonLdOptions options = ContextBudget.newOptions();
             options.setUriValidation(UriValidationPolicy.None);
+            if (lossless) {
+                options.setUndefinedTermsPolicy(JsonLdOptions.ProcessingPolicy.Fail);
+            }
             ContextBudget.limitInlineContexts(options, standardizedDoc);
 
             // An @json literal must be written as json-gold writes it (see JsonLdSdProcessor.goJsonLiteral);
             // Titanium re-serialises its numbers itself. Only such a document goes through the expanded form.
             JsonArray expanded = JsonLd.expand(document).options(options).get();
-            if (JsonLdSdProcessor.hasJsonLiteral(expanded)) {
+            // Likewise a language tag: json-gold lowercases it and keeps it, Titanium would drop an ill-formed one.
+            if (JsonLdSdProcessor.hasJsonLiteral(expanded) || JsonLdSdProcessor.hasLanguage(expanded)) {
                 document = JsonLdSdProcessor.toDocument(JsonLdSdProcessor.goDoubleLexicals(
                         new ObjectMapper().readValue(expanded.toString(), Object.class)));
             }
@@ -163,14 +176,17 @@ public class Processor {
      */
     /**
      * The shortest decimal that round-trips to {@code a} (> 0), like Go's {@code strconv} -1 precision.
-     * {@code Double.toString} always prints two digits, so a one-digit shortest ({@code 5e-324}) is recovered here.
+     * {@code Double.toString} is the shortest only from JDK 19 (JDK-4511638: on 17, 1e23 prints as
+     * 9.999999999999999E22) and always prints two digits (5e-324), so fewer digits than it gave are tried here,
+     * nearest first: the answer is the same on every JDK.
      */
     public static java.math.BigDecimal shortestDecimal(double a) {
         java.math.BigDecimal bd = new java.math.BigDecimal(Double.toString(a)).stripTrailingZeros();
-        if (bd.precision() == 2) {
-            java.math.BigDecimal one = bd.round(new java.math.MathContext(1, java.math.RoundingMode.HALF_EVEN));
-            if (one.doubleValue() == a) {
-                return one.stripTrailingZeros();
+        java.math.BigDecimal exact = new java.math.BigDecimal(a);
+        for (int p = 1; p < bd.precision(); p++) {
+            java.math.BigDecimal r = exact.round(new java.math.MathContext(p, java.math.RoundingMode.HALF_EVEN));
+            if (r.doubleValue() == a) {
+                return r.stripTrailingZeros();
             }
         }
         return bd;

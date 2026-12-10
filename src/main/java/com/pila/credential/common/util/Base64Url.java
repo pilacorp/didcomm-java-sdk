@@ -17,4 +17,17 @@ public final class Base64Url {
         }
         return Base64.getUrlDecoder().decode(s.replace("\r", "").replace("\n", ""));
     }
+
+    /**
+     * Go's {@code RawURLEncoding.Strict()}: as {@link #decode}, and the unused low bits of the last character
+     * must be zero, so a value has one spelling (CR/LF are still skipped, as Go does).
+     */
+    public static byte[] decodeStrict(String s) {
+        String t = s.replace("\r", "").replace("\n", "");
+        byte[] b = decode(t);
+        if (!Base64.getUrlEncoder().withoutPadding().encodeToString(b).equals(t)) {
+            throw new IllegalArgumentException("illegal base64url data: non-zero trailing bits");
+        }
+        return b;
+    }
 }

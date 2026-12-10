@@ -1,15 +1,19 @@
 package com.pila.credential.common.util;
 
-import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.core.JsonParseException;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pila.credential.didv2.Rfc8785;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -23,10 +27,109 @@ public final class GoJson {
     private GoJson() {
     }
 
-    /** One JSON object and nothing after it (Go {@code json.Unmarshal} into a map); null for the literal null. */
+    /**
+     * One JSON object and nothing after it (Go {@code json.Unmarshal} into a map); null for the literal null.
+     * Like Go: an invalid UTF-8 byte is U+FFFD (one per byte), {@code -0} is negative zero, and a number
+     * float64 cannot hold is an error (Jackson would make it Infinity).
+     */
+    @SuppressWarnings("unchecked")
     public static Map<String, Object> parseObject(byte[] json) throws IOException {
-        return MAPPER.readValue(json, new TypeReference<LinkedHashMap<String, Object>>() {
-        });
+        try (JsonParser p = MAPPER.getFactory().createParser(goUtf8(json))) {
+            JsonToken t = p.nextToken();
+            Map<String, Object> out = null;
+            if (t == JsonToken.START_OBJECT) {
+                out = (Map<String, Object>) value(p);
+            } else if (t != JsonToken.VALUE_NULL) {
+                throw new JsonParseException(p, "json: cannot unmarshal " + t + " into Go value of type map[string]interface {}");
+            }
+            if (p.nextToken() != null) {
+                throw new JsonParseException(p, "invalid character after top-level value");
+            }
+            return out;
+        }
+    }
+
+    private static Object value(JsonParser p) throws IOException {
+        switch (p.currentToken()) {
+            case START_OBJECT: {
+                Map<String, Object> m = new LinkedHashMap<>();
+                while (p.nextToken() == JsonToken.FIELD_NAME) {
+                    String k = p.currentName();
+                    p.nextToken();
+                    m.put(k, value(p));
+                }
+                return m;
+            }
+            case START_ARRAY: {
+                List<Object> l = new ArrayList<>();
+                while (p.nextToken() != JsonToken.END_ARRAY) {
+                    l.add(value(p));
+                }
+                return l;
+            }
+            case VALUE_NUMBER_INT: {
+                if ("-0".equals(p.getText())) {
+                    return -0.0;
+                }
+                Number n = p.getNumberValue();
+                if (Double.isInfinite(n.doubleValue())) {
+                    throw new JsonParseException(p, "json: cannot unmarshal number " + p.getText() + " into float64");
+                }
+                return n;
+            }
+            case VALUE_NUMBER_FLOAT: {
+                double d = p.getDoubleValue();
+                if (Double.isInfinite(d) || Double.isNaN(d)) {
+                    throw new JsonParseException(p, "json: cannot unmarshal number " + p.getText() + " into float64");
+                }
+                return d;
+            }
+            case VALUE_STRING:
+                return p.getText();
+            case VALUE_TRUE:
+                return Boolean.TRUE;
+            case VALUE_FALSE:
+                return Boolean.FALSE;
+            default:
+                return null;
+        }
+    }
+
+    /** utf8.DecodeRune's rules: each byte that does not start or continue a valid sequence becomes U+FFFD. */
+    private static byte[] goUtf8(byte[] b) {
+        java.io.ByteArrayOutputStream out = null;
+        for (int i = 0; i < b.length; ) {
+            int c = b[i] & 0xff;
+            int n = c < 0x80 ? 1 : 0;
+            if (c >= 0xC2 && c <= 0xDF) {
+                n = cont(b, i + 1, 0x80, 0xBF) ? 2 : 0;
+            } else if (c >= 0xE0 && c <= 0xEF) {
+                n = cont(b, i + 1, c == 0xE0 ? 0xA0 : 0x80, c == 0xED ? 0x9F : 0xBF) && cont(b, i + 2, 0x80, 0xBF) ? 3 : 0;
+            } else if (c >= 0xF0 && c <= 0xF4) {
+                n = cont(b, i + 1, c == 0xF0 ? 0x90 : 0x80, c == 0xF4 ? 0x8F : 0xBF) && cont(b, i + 2, 0x80, 0xBF)
+                        && cont(b, i + 3, 0x80, 0xBF) ? 4 : 0;
+            }
+            if (n == 0) {
+                if (out == null) {
+                    out = new java.io.ByteArrayOutputStream(b.length + 8);
+                    out.write(b, 0, i);
+                }
+                out.write(0xEF);
+                out.write(0xBF);
+                out.write(0xBD);
+                i++;
+            } else {
+                if (out != null) {
+                    out.write(b, i, n);
+                }
+                i += n;
+            }
+        }
+        return out == null ? b : out.toByteArray();
+    }
+
+    private static boolean cont(byte[] b, int i, int lo, int hi) {
+        return i < b.length && (b[i] & 0xff) >= lo && (b[i] & 0xff) <= hi;
     }
 
     /** Go {@code json.Marshal}: compact, keys in byte order, {@code < > & U+2028 U+2029} escaped. */

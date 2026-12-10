@@ -98,14 +98,14 @@ public final class DIDGenerator {
             if (x == 0) {
                 return 1 / x < 0 ? "-0" : "0";
             }
-            BigDecimal b = new BigDecimal(Double.toString(x)).stripTrailingZeros();
+            BigDecimal b = com.pila.credential.common.processor.Processor.shortestDecimal(Math.abs(x));
             int exp = b.precision() - b.scale() - 1;
             if (exp >= -4 && exp < 6) {
-                return b.toPlainString();
+                return (x < 0 ? "-" : "") + b.toPlainString();
             }
             String digits = b.unscaledValue().abs().toString();
             return (x < 0 ? "-" : "") + digits.charAt(0) + (digits.length() > 1 ? "." + digits.substring(1) : "")
-                    + String.format("e%c%02d", exp < 0 ? '-' : '+', Math.abs(exp));
+                    + String.format(java.util.Locale.ROOT, "e%c%02d", exp < 0 ? '-' : '+', Math.abs(exp));
         }
         if (v instanceof Map<?, ?> map) {
             Map<String, Object> sorted = new TreeMap<>();

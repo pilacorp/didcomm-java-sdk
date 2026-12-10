@@ -31,6 +31,20 @@ class ProofFieldsTest {
         assertEquals(List.of("a.example", "b.example"), cfg.get("domain"));
     }
 
+    /** Go dto.Proof.ToMap drops "" only for typed scalars; domain, previousProof and extra members keep it (it hashes a triple). */
+    @Test
+    void emptyStringsAreDroppedOnlyForTypedScalars() throws Exception {
+        JSONMap doc = new JSONMap();
+        doc.put("@context", List.of("https://www.w3.org/ns/credentials/v2"));
+        Map<String, Object> raw = new LinkedHashMap<>();
+        for (String k : new String[] {"type", "challenge", "domain", "previousProof", "id", "customX", "nonce"}) {
+            raw.put(k, "type".equals(k) ? "DataIntegrityProof" : "");
+        }
+        Map<String, Object> cfg = doc.ecdsaProofConfig(JSONMap.parseRawToProof(raw));
+        cfg.remove("@context");
+        assertEquals(Map.of("type", "DataIntegrityProof", "customX", "", "domain", "", "previousProof", ""), cfg);
+    }
+
     @Test
     void parsedProofExposesThem() throws Exception {
         Map<String, Object> raw = new LinkedHashMap<>();

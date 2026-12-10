@@ -217,7 +217,7 @@ public final class Documents {
      */
     public static String marshalGoJSON(DIDDocument doc) throws Exception {
         Map<String, Object> root = new LinkedHashMap<>();
-        root.put("@context", doc.getContext());
+        root.put("@context", goDecoded(doc.getContext()));
         root.put("id", doc.getId() == null ? "" : doc.getId());
         Object controller = doc.getController();
         if (controller != null && !(controller instanceof String)) {
@@ -328,7 +328,7 @@ public final class Documents {
             out.put("publicKeyHex", vm.getPublicKeyHex());
         }
         if (vm.getPublicKeyJwk() != null && !vm.getPublicKeyJwk().isEmpty()) {
-            out.put("publicKeyJwk", vm.getPublicKeyJwk().toMap());
+            out.put("publicKeyJwk", goDecoded(vm.getPublicKeyJwk().toMap()));
         }
         if (vm.getPublicKeyMultibase() != null && !vm.getPublicKeyMultibase().isEmpty()) {
             out.put("publicKeyMultibase", vm.getPublicKeyMultibase());
@@ -344,19 +344,30 @@ public final class Documents {
 
     @SuppressWarnings("unchecked")
     public static Map<String, Object> sortObject(Map<String, Object> input) {
-        Map<String, Object> out = new TreeMap<>();
-        for (Map.Entry<String, Object> e : input.entrySet()) {
-            Object v = e.getValue();
-            // Go decodes JSON into a map with invalid UTF-16 keys already replaced by U+FFFD, so keys that
-            // differ only by lone surrogates collapse there, the last one in document order winning.
-            String key = replaceLoneSurrogates(e.getKey());
-            if (v instanceof Map<?, ?> m) {
-                out.put(key, sortObject((Map<String, Object>) m));
-            } else {
-                out.put(key, v);
-            }
+        return new TreeMap<>((Map<String, Object>) goDecoded(input));
+    }
+
+    /**
+     * What Go holds after decoding JSON, at every depth (maps, arrays, publicKeyJwk): an invalid UTF-16 key is
+     * already U+FFFD, so keys that differ only by lone surrogates collapse, the last one in document order
+     * winning; and json.Marshal fails on NaN and Inf, which Jackson would write as the string "NaN".
+     */
+    private static Object goDecoded(Object v) {
+        if (v instanceof Map<?, ?> m) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            m.forEach((k, x) -> out.put(replaceLoneSurrogates(String.valueOf(k)), goDecoded(x)));
+            return out;
         }
-        return out;
+        if (v instanceof List<?> l) {
+            List<Object> out = new ArrayList<>(l.size());
+            l.forEach(x -> out.add(goDecoded(x)));
+            return out;
+        }
+        if (v instanceof Number n && (v instanceof Double || v instanceof Float)
+                && (Double.isNaN(n.doubleValue()) || Double.isInfinite(n.doubleValue()))) {
+            throw new IllegalArgumentException("json: unsupported value: " + n);
+        }
+        return v;
     }
 
     private static void checkRefs(String name, List<String> refs, String did, java.util.Set<String> seen)

@@ -124,7 +124,7 @@ public class JSONMap extends HashMap<String, Object> {
             Map<String, Object> doc = objectMapper.readValue(encoded, new TypeReference<Map<String, Object>>() {
             });
 
-            byte[] canonicalDoc = Processor.canonicalizeDocument(doc);
+            byte[] canonicalDoc = Processor.canonicalizeDocumentLossless(doc); // Go #236: an unsigned claim is an error
             return Processor.computeDigest(canonicalDoc);
         } catch (Exception e) {
             throw new Exception("failed to canonicalize JSONMap: " + e.getMessage(), e);
@@ -619,7 +619,7 @@ public class JSONMap extends HashMap<String, Object> {
         byte[] signingInput = JwsDetached.signingInput(parts[0], canonicalize());
         byte[] sig;
         try {
-            sig = Base64Url.decode(parts[1]);
+            sig = Base64Url.decodeStrict(parts[1]); // Go: RawURLEncoding.Strict() (jsonmap_jws.go)
         } catch (IllegalArgumentException e) {
             throw new Exception("decode jws signature: " + e.getMessage(), e);
         }

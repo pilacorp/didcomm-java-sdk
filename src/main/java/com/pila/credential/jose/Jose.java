@@ -438,7 +438,12 @@ public final class Jose {
         if (!Double.isFinite(d)) {
             throw unencodable("unsupported value " + d);
         }
-        BigDecimal dec = new BigDecimal(v.toString()).stripTrailingZeros();
+        BigDecimal dec = d == 0 || !(v instanceof Double)
+                ? new BigDecimal(v.toString()).stripTrailingZeros()
+                : com.pila.credential.common.processor.Processor.shortestDecimal(Math.abs(d)); // not Double.toString: JDK 17 is not shortest
+        if (d < 0 && v instanceof Double) {
+            dec = dec.negate();
+        }
         double abs = Math.abs(d);
         if (abs != 0 && (abs < 1e-6 || abs >= 1e21)) {
             int exp = dec.precision() - 1 - dec.scale();
