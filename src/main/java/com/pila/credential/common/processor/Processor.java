@@ -90,18 +90,8 @@ public class Processor {
             JsonArray expanded = JsonLd.expand(document).options(options).get();
             // Likewise a language tag: json-gold lowercases it and keeps it, Titanium would drop an ill-formed one.
             if (JsonLdSdProcessor.hasJsonLiteral(expanded) || JsonLdSdProcessor.hasLanguage(expanded)) {
-                Object rewritten = JsonLdSdProcessor.goDoubleLexicals(
-                        new ObjectMapper().readValue(expanded.toString(), Object.class), lossless);
-                if (!lossless && JsonLdSdProcessor.hasIllFormedLanguage(rewritten)) {
-                    // Lenient path (CanonicalizeDocument / Hash): Titanium skips statements with ill-formed tags,
-                    // while json-gold writes the lowercased tag. Preserve them via placeholder tags before toRdf.
-                    Map<String, String> placeholders = new LinkedHashMap<>();
-                    JsonDocument patched = JsonLdSdProcessor.toDocument(
-                            JsonLdSdProcessor.maskIllFormedLanguages(rewritten, placeholders));
-                    var canon = JsonLdLimits.canon(c -> JsonLd.toRdf(patched).options(options).provide(c), placeholders);
-                    return canon.nquads().getBytes(StandardCharsets.UTF_8);
-                }
-                document = JsonLdSdProcessor.toDocument(rewritten);
+                document = JsonLdSdProcessor.toDocument(JsonLdSdProcessor.goDoubleLexicals(
+                        new ObjectMapper().readValue(expanded.toString(), Object.class)));
             }
             JsonDocument rdfInput = document;
 

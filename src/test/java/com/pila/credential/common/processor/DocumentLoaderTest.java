@@ -485,6 +485,30 @@ class DocumentLoaderTest {
         }
     }
 
+    /**
+     * Go (probed against go-credential-sdk efc0bc9 boundedTransport): every application/ld+json alternate is scheme-checked,
+     * so a non-http one is refused in either position; a good one is followed (the body is not JSON, "alt" is only in /alt).
+     */
+    @Test
+    void everyLdJsonAlternateIsSchemeCheckedAndFirstIsFollowed() throws Exception {
+        String good = "</alt>; rel=\"alternate\"; type=\"application/ld+json\"";
+        String bad = "<ftp://x>; rel=\"alternate\"; type=\"application/ld+json\"";
+        try (Server srv = new Server(ex -> {
+            String path = ex.getRequestURI().getPath();
+            if (path.equals("/alt")) {
+                writeContext(ex, "alt");
+                return;
+            }
+            ex.getResponseHeaders().set("Link", path.equals("/ok") ? good : path.equals("/goodthenbad") ? good + ", " + bad : bad + ", " + good);
+            respond(ex, 200, "text/html", "not json");
+        }).useTestClient()) {
+            assertTrue(new String(RemoteContextLoader.current().load(srv.url + "/ok").raw()).contains("\"alt\""));
+            for (String p : List.of("/goodthenbad", "/badthengood")) {
+                assertTrue(JsonLdLimitException.has(loadFailure(srv.url + p), Kind.SCHEME), p);
+            }
+        }
+    }
+
     @Test
     void alternateLinkParsingAndDuplicateRemoteContextsFollowJsonGold() throws Exception {
         try (Server srv = new Server(ex -> {
