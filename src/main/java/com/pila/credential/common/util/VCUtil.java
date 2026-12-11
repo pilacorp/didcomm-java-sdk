@@ -24,26 +24,7 @@ public class VCUtil {
 
         List<JSONMap> result = new ArrayList<>();
         for (Proof proof : proofs) {
-            JSONMap proofMap = new JSONMap();
-            if (proof.getType() != null && !proof.getType().isEmpty()) {
-                proofMap.put("type", proof.getType());
-            }
-            if (proof.getCreated() != null && !proof.getCreated().isEmpty()) {
-                proofMap.put("created", proof.getCreated());
-            }
-            if (proof.getVerificationMethod() != null && !proof.getVerificationMethod().isEmpty()) {
-                proofMap.put("verificationMethod", proof.getVerificationMethod());
-            }
-            if (proof.getProofPurpose() != null && !proof.getProofPurpose().isEmpty()) {
-                proofMap.put("proofPurpose", proof.getProofPurpose());
-            }
-            if (proof.getProofValue() != null && !proof.getProofValue().isEmpty()) {
-                proofMap.put("proofValue", proof.getProofValue());
-            }
-            if (proof.getCryptosuite() != null && !proof.getCryptosuite().isEmpty()) {
-                proofMap.put("cryptosuite", proof.getCryptosuite());
-            }
-            result.add(proofMap);
+            result.add(new JSONMap(proof.toMap()));
         }
 
         if (result.size() == 1) {

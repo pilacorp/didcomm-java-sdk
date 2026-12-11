@@ -51,7 +51,8 @@ public class JWTSigner {
         byte[] digest32 = digest.digest(bytes);
 
         byte[] sig = signerProvider.sign(digest32);
-        byte[] sig64 = normalizeJwtSignature(sig);
+        // Go SignString only drops a recovery byte; shape and key checks are SigningKey.accept's job.
+        byte[] sig64 = sig.length == 65 ? java.util.Arrays.copyOf(sig, 64) : sig;
         return Base64.getUrlEncoder().withoutPadding().encodeToString(sig64);
     }
 
