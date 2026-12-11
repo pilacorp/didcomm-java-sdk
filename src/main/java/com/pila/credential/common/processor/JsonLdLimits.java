@@ -52,11 +52,7 @@ final class JsonLdLimits {
      * time (Titanium, like json-gold, has only a wall-clock ticker), and runs them through {@link GoCanon} (json-gold's URDNA2015).
      */
     static GoCanon canon(RdfSource source) throws Exception {
-        return canon(source, Map.of());
-    }
-
-    static GoCanon canon(RdfSource source, Map<String, String> languagePlaceholders) throws Exception {
-        Set<Quad> quads = collect(source, languagePlaceholders);
+        Set<Quad> quads = collect(source);
         if (blankNodeWork(quads) > MAX_BLANK_NODE_WORK) {
             throw new JsonLdLimitException(Kind.BLANK_NODE_WORK, "normalize: too many interchangeable blank nodes");
         }
@@ -64,16 +60,12 @@ final class JsonLdLimits {
     }
 
     static Set<Quad> collect(RdfSource source) throws Exception {
-        return collect(source, Map.of());
-    }
-
-    static Set<Quad> collect(RdfSource source, Map<String, String> languagePlaceholders) throws Exception {
         Set<Quad> quads = new LinkedHashSet<>();
         source.provideTo(new RdfQuadConsumer() {
             @Override
             public RdfQuadConsumer quad(String s, String p, String o, String dt, String lang, String dir, String g) {
-                String actualLang = lang != null && languagePlaceholders.containsKey(lang)
-                        ? languagePlaceholders.get(lang) : lang;
+                String actualLang = JsonLdSdProcessor.unmaskLanguage(lang);
+                if (JsonLdSdProcessor.goldDropsLanguage(actualLang)) return this;
                 quads.add(new Quad(s, p, o, dt, actualLang, dir, g));
                 return this;
             }

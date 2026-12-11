@@ -210,15 +210,11 @@ public final class JsonLdSdProcessor {
      * trimmed). In the expanded form, a double value becomes that lexical string, typed {@code xsd:double}
      * unless a term's coercion already gave it a type (then Go's literal keeps that type too).
      */
-    static Object goDoubleLexicals(Object node) {
-        return goDoubleLexicals(node, true);
-    }
-
     @SuppressWarnings("unchecked")
-    static Object goDoubleLexicals(Object node, boolean refuseIllFormedLanguage) {
+    static Object goDoubleLexicals(Object node) {
         if (node instanceof List<?> list) {
             List<Object> out = new ArrayList<>(list.size());
-            for (Object item : list) out.add(goDoubleLexicals(item, refuseIllFormedLanguage));
+            for (Object item : list) out.add(goDoubleLexicals(item));
             return out;
         }
         if (node instanceof Map<?, ?> m) {
@@ -231,16 +227,11 @@ public final class JsonLdSdProcessor {
                 return lit;
             }
             Map<String, Object> out = new java.util.LinkedHashMap<>();
-            for (Map.Entry<?, ?> e : m.entrySet()) out.put((String) e.getKey(), goDoubleLexicals(e.getValue(), refuseIllFormedLanguage));
+            for (Map.Entry<?, ?> e : m.entrySet()) out.put((String) e.getKey(), goDoubleLexicals(e.getValue()));
             if (out.get("@language") instanceof String tag) {
                 // json-gold writes every tag, lowercased (also a context's default language). Titanium drops the
-                // statement of a tag it finds ill-formed, which would leave the claim unsigned on proof paths.
-                String lower = tag.toLowerCase(java.util.Locale.ROOT);
-                if (refuseIllFormedLanguage && !com.apicatalog.jsonld.lang.LanguageTag.isWellFormed(lower)) {
-                    throw new IllegalArgumentException("json-ld: language tag \"" + tag
-                            + "\" is not well formed and would be dropped, leaving the value unsigned");
-                }
-                out.put("@language", lower);
+                // statement of a tag it finds ill-formed, so such a tag travels masked (see maskLanguage).
+                out.put("@language", maskLanguage(tag.toLowerCase(java.util.Locale.ROOT)));
             }
             if (out.get("@value") instanceof Double d && Double.isInfinite(d)) {
                 // -0.0: json-gold writes "-0.0E0" under an xsd:double term and an integer 0 otherwise
@@ -256,42 +247,32 @@ public final class JsonLdSdProcessor {
         return node;
     }
 
-    static boolean hasIllFormedLanguage(Object node) {
-        if (node instanceof List<?> list) {
-            return list.stream().anyMatch(JsonLdSdProcessor::hasIllFormedLanguage);
-        }
-        if (node instanceof Map<?, ?> m) {
-            if (m.get("@language") instanceof String tag
-                    && !com.apicatalog.jsonld.lang.LanguageTag.isWellFormed(tag)) {
-                return true;
-            }
-            return m.values().stream().anyMatch(JsonLdSdProcessor::hasIllFormedLanguage);
-        }
-        return false;
+    private static final String MASK = "x-pila-0";
+    /** json-gold's own test (rdf_dataset.go validLanguageRegex): a literal with another tag is left out of the dataset. */
+    private static final java.util.regex.Pattern GOLD_LANGUAGE = java.util.regex.Pattern.compile("[a-zA-Z]+(-[a-zA-Z0-9]+)*");
+
+    /**
+     * A tag Titanium would drop, or one that reads like a mask, becomes {@code x-pila-0} plus its UTF-8 bytes in hex
+     * (private-use subtags of at most 8 characters): well formed for Titanium and reversible, so no state is kept.
+     */
+    static String maskLanguage(String tag) {
+        if (com.apicatalog.jsonld.lang.LanguageTag.isWellFormed(tag) && !tag.startsWith(MASK)) return tag;
+        String hex = java.util.HexFormat.of().formatHex(tag.getBytes(StandardCharsets.UTF_8));
+        StringBuilder out = new StringBuilder(MASK);
+        for (int i = 0; i < hex.length(); i += 8) out.append('-').append(hex, i, Math.min(hex.length(), i + 8));
+        return out.toString();
     }
 
-    /** Replaces ill-formed @language tags with unique well-formed private-use placeholders so Titanium emits the quad. */
-    @SuppressWarnings("unchecked")
-    static Object maskIllFormedLanguages(Object node, Map<String, String> placeholders) {
-        if (node instanceof List<?> list) {
-            List<Object> out = new ArrayList<>(list.size());
-            for (Object item : list) out.add(maskIllFormedLanguages(item, placeholders));
-            return out;
-        }
-        if (node instanceof Map<?, ?> m) {
-            Map<String, Object> out = new java.util.LinkedHashMap<>();
-            for (Map.Entry<?, ?> e : m.entrySet()) {
-                out.put((String) e.getKey(), maskIllFormedLanguages(e.getValue(), placeholders));
-            }
-            if (out.get("@language") instanceof String tag
-                    && !com.apicatalog.jsonld.lang.LanguageTag.isWellFormed(tag)) {
-                String ph = "x-pila" + placeholders.size();
-                placeholders.put(ph, tag);
-                out.put("@language", ph);
-            }
-            return out;
-        }
-        return node;
+    /** Undoes {@link #maskLanguage}. */
+    static String unmaskLanguage(String lang) {
+        if (lang == null || !lang.startsWith(MASK)) return lang;
+        String hex = lang.substring(MASK.length()).replace("-", "");
+        return new String(java.util.HexFormat.of().parseHex(hex), StandardCharsets.UTF_8);
+    }
+
+    /** json-gold leaves the statement out when its language tag is not empty and fails its own regex. */
+    static boolean goldDropsLanguage(String lang) {
+        return lang != null && !lang.isEmpty() && !GOLD_LANGUAGE.matcher(lang).matches();
     }
 
     static boolean hasJsonLiteral(JsonValue node) {

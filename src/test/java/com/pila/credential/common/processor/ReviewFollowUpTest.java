@@ -354,7 +354,7 @@ class ReviewFollowUpTest {
         return doc;
     }
 
-    /** json-gold lowercases a tag (also a context's default) and keeps it; proof paths refuse what Titanium would drop, lenient path keeps it. */
+    /** json-gold lowercases a tag (also a context's default) and keeps it; every path keeps it (see illFormedLanguageTagsFollowGoOnEveryPath). */
     @Test
     void languageTagsAreLowercasedAndNeverDropped() throws Exception {
         String want = "<http://ex.org/s> <http://ex.org/p> \"Hello\"@en-in .\n";
@@ -363,13 +363,71 @@ class ReviewFollowUpTest {
             assertEquals(want, new String(Processor.canonicalizeDocumentLossless(d), StandardCharsets.UTF_8));
             assertEquals(want, new String(Processor.canonicalizeDocument(d), StandardCharsets.UTF_8));
         }
-        for (String bad : new String[] {"sgn-BE-FR", "i-klingon", "", "en-abcdefghi"}) {
-            assertThrows(Exception.class, () -> Processor.canonicalizeDocumentNativeTypes(langDoc(null, bad)), bad);
-            assertThrows(Exception.class, () -> Processor.canonicalizeDocumentLossless(langDoc(null, bad)), bad);
-            String expectedLenient = "<http://ex.org/s> <http://ex.org/p> \"Hello\"@"
-                    + bad.toLowerCase(java.util.Locale.ROOT) + " .\n";
-            assertEquals(expectedLenient, new String(Processor.canonicalizeDocument(langDoc(null, bad)), StandardCharsets.UTF_8), bad);
+    }
+
+    private static Map<String, Object> tagDoc(String tag) {
+        Map<String, Object> name = new java.util.LinkedHashMap<>();
+        name.put("@id", "https://example.org/name");
+        Map<String, Object> doc = new java.util.LinkedHashMap<>();
+        doc.put("@context", Map.of("name", name, "p", "https://example.org/p"));
+        doc.put("@id", "urn:x");
+        doc.put("name", Map.of("@value", "v", "@language", tag));
+        doc.put("p", Map.of("@value", "w", "@language", tag));
+        return doc;
+    }
+
+    /**
+     * Go efc0bc9 (CanonicalizeDocument, CanonicalizeDocumentLossless and Canonicalize probed): json-gold writes every tag
+     * lowercased, keeps ill-formed ones (empty, "sgn-BE-FR", too long) and drops the statements of a tag its own regex
+     * ^[a-zA-Z]+(-[a-zA-Z0-9]+)*$ refuses ("en_US", "123", "en-"): no N-Quads, SHA-256 of nothing. Same on all three paths.
+     */
+    @Test
+    void illFormedLanguageTagsFollowGoOnEveryPath() throws Exception {
+        String[][] want = {
+            {"en-US", "en-us", "86e4bf43b78c96f0140dcc346fbebdac50b5f5fb6e6e0820a5580b3381ba60c9"},
+            {"EN", "en", "39d95ff473fa136b534526579ffa8594a764d15eeb13384fc54a287dd29bcf7e"},
+            {"a", "a", "b047259934acb12415e14077aa06fde613382c2eb2348afeb8e233b17dde9e5c"},
+            {"", "", "a319b4ecfbd0f161edd4e2cdece959fb344c204fdd430cfc1c134878a1f989fc"},
+            {"x-pila0", "x-pila0", "c165292c97b580df8473ce04e046dee80967e17499d73d3091472783f3b55ebc"},
+            {"x-pila-0", "x-pila-0", "e318180d5ed498063e2403240211e17dc04cbde7dd5b282ac87db7ed383bdec9"},
+            {"x-pila-0abc", "x-pila-0abc", "6b5e4820ed80dc5d8249bdb2e2a33ab9bf9bb857640599a09dbfb2b7da4c35b9"},
+            {"toolongsubtag-x", "toolongsubtag-x", "8ac33ceb0d45d76759cf03eb7d829622a856063d6bb7094a037b52d7f5e150c5"},
+            {"sgn-BE-FR", "sgn-be-fr", "64a6c3d07f3eb8165d4d3da079f6f30b4c83c312110d548b3e40aab25ad2c0ef"},
+            {"i-klingon", "i-klingon", "e7b2b4564f5c47d7c84a6b4889002e37fed5dbf9951566ea207b07be4d97978e"},
+            {"en-abcdefghi", "en-abcdefghi", "93aa886f960c67b5f77bcfec2cb58e26880b9e25d80e8f9d522c65491f3bba94"},
+        };
+        for (String[] w : want) {
+            String nq = "<urn:x> <https://example.org/name> \"v\"@" + w[1] + " .\n<urn:x> <https://example.org/p> \"w\"@" + w[1] + " .\n";
+            for (var f : java.util.List.<ThrowingFn>of(Processor::canonicalizeDocument, Processor::canonicalizeDocumentLossless,
+                    Processor::canonicalizeDocumentNativeTypes)) {
+                byte[] out = f.apply(tagDoc(w[0]));
+                assertEquals(nq, new String(out, StandardCharsets.UTF_8), w[0]);
+                assertEquals(w[2], java.util.HexFormat.of().formatHex(Processor.computeDigest(out)), w[0]);
+            }
         }
+        String nothing = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+        for (String dropped : new String[] {"en_US", "123", "en-", "en--US", "en-US-"}) {
+            for (ThrowingFn f : java.util.List.<ThrowingFn>of(Processor::canonicalizeDocument, Processor::canonicalizeDocumentLossless)) {
+                byte[] out = f.apply(tagDoc(dropped));
+                assertEquals("", new String(out, StandardCharsets.UTF_8), dropped);
+                assertEquals(nothing, java.util.HexFormat.of().formatHex(Processor.computeDigest(out)), dropped);
+            }
+            assertThrows(Exception.class, () -> Processor.canonicalizeDocumentNativeTypes(tagDoc(dropped)), dropped); // Go: "produced no N-Quads"
+        }
+    }
+
+    @FunctionalInterface
+    private interface ThrowingFn {
+        byte[] apply(Map<String, Object> doc) throws Exception;
+    }
+
+    /** Go #236 still refuses an undefined term on the lossless path, with or without a language tag in the document. */
+    @Test
+    void losslessStillRefusesUndefinedTermNextToIllFormedTag() {
+        Map<String, Object> doc = langDoc(null, "sgn-BE-FR");
+        doc.put("@context", Map.of("p", "http://ex.org/p"));
+        doc.put("undefinedTerm", "x");
+        assertThrows(Exception.class, () -> Processor.canonicalizeDocumentLossless(doc));
     }
 
     private static Map<String, Object> legacyVc(String context, String cccd, String type) {
