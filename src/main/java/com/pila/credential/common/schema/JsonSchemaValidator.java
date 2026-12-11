@@ -20,8 +20,9 @@ import com.google.re2j.Pattern;
  * {@code format} follows gojsonschema's 17 checkers ({@link FormatChecks}), on strings and numbers. Regexes
  * use RE2/J, the same linear-time RE2 syntax Go uses; its Unicode tables are older than Go's, so a {@code \p{..}}
  * class can differ on recent characters. Reads {@code $schema} like gojsonschema (draft-04, draft-06, draft-07,
- * else hybrid). Known differences from gojsonschema: keyword values are not all type-checked at load, and {@code $id}
- * anchors and remote {@code $ref}s are not resolved.
+ * else hybrid). Every keyword value is type-checked at load like gojsonschema's {@code parseSchema}, and every {@code $ref}
+ * reachable from the selected schema is compiled at load. Known differences from gojsonschema: {@code $id} anchors are
+ * not resolved (nor is its URL syntax checked) and remote {@code $ref}s are refused.
  */
 public final class JsonSchemaValidator {
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -31,13 +32,16 @@ public final class JsonSchemaValidator {
     private static final int HYBRID = Integer.MAX_VALUE;
 
     private final JsonNode root;
-    private final int draft;
-    private final Set<JsonNode> compiledRefs = new HashSet<>();
+    private int draft;
+    /** The draft the document declares for the schemas a {@code $ref} reaches (null: inherit the referring schema's). */
+    private final Integer refDraft;
+    private final Set<String> refPool = new HashSet<>();
     private final List<String> errors = new ArrayList<>();
 
     private JsonSchemaValidator(JsonNode root, int draft) {
         this.root = root;
         this.draft = draft;
+        this.refDraft = draftOf(root);
     }
 
     /** Returns the list of violations (empty when the instance is valid). */
@@ -60,10 +64,9 @@ public final class JsonSchemaValidator {
                 throw new Exception("schema: fragment " + fragment + " does not resolve");
             }
         }
-        int draft = detectDraft(start, detectDraft(schema, HYBRID));
-        compileSubSchema(start, draft); // gojsonschema parses only the selected sub-document (and any $ref it reaches)
-        JsonSchemaValidator v = new JsonSchemaValidator(schema, draft);
-        v.compiledRefs.add(start);
+        // gojsonschema compiles the selected fragment as its own root: only its own $schema picks the draft
+        JsonSchemaValidator v = new JsonSchemaValidator(schema, detectDraft(start));
+        v.compile(start, v.draft); // the selected sub-document and every $ref reachable from it, instance or not
         v.check(start, inst, "(root)", 0);
         return v.errors;
     }
@@ -128,16 +131,21 @@ public final class JsonSchemaValidator {
         return MAPPER.valueToTree(instance);
     }
 
-    /** gojsonschema's parseSchemaURL + drafts.GetDraftVersion: draft-04/06/07 (with or without trailing '#'), else defaultDraft. */
-    private static int detectDraft(JsonNode node, int defaultDraft) throws Exception {
-        if (node == null || !node.isObject() || !node.has("$schema")) {
-            return defaultDraft;
-        }
-        JsonNode s = node.get("$schema");
-        if (!s.isTextual()) {
+    /** gojsonschema's parseSchemaURL: a non-string {@code $schema} is an error, an unknown or missing one is hybrid. */
+    private static int detectDraft(JsonNode node) throws Exception {
+        if (node.isObject() && node.has("$schema") && !node.get("$schema").isTextual()) {
             throw new Exception("schema: $schema must be a string");
         }
-        String url = s.asText();
+        Integer d = draftOf(node);
+        return d == null ? HYBRID : d;
+    }
+
+    /** drafts.GetDraftVersion: draft-04/06/07 (with or without trailing '#'), else null. */
+    private static Integer draftOf(JsonNode node) {
+        if (!node.isObject() || !node.has("$schema") || !node.get("$schema").isTextual()) {
+            return null;
+        }
+        String url = node.get("$schema").asText();
         if (url.endsWith("#")) {
             url = url.substring(0, url.length() - 1);
         }
@@ -145,7 +153,7 @@ public final class JsonSchemaValidator {
             case "http://json-schema.org/draft-04/schema" -> DRAFT_4;
             case "http://json-schema.org/draft-06/schema" -> DRAFT_6;
             case "http://json-schema.org/draft-07/schema" -> DRAFT_7;
-            default -> HYBRID;
+            default -> null;
         };
     }
 
@@ -195,49 +203,175 @@ public final class JsonSchemaValidator {
     }
 
     /**
-     * Checks schema-load invariants on {@code node} (patterns, boolean schemas on draft-04, and draft-specific
-     * {@code exclusiveMinimum}/{@code exclusiveMaximum} forms), matching gojsonschema's {@code parseSchema}.
+     * gojsonschema's {@code parseSchema}: checks the type of every keyword value it reads (and the draft rules for
+     * boolean schemas and {@code exclusiveMinimum}/{@code exclusiveMaximum}), recursing into every subschema and into
+     * the target of every {@code $ref} at load time. A schema with a {@code $ref} ignores its other keywords, except
+     * on the second reference to the same target (gojsonschema's reference pool), where they are parsed too.
      */
-    private static void compileSubSchema(JsonNode node, int draft) throws Exception {
+    private void compile(JsonNode node, int draft) throws Exception {
         if (node.isBoolean()) {
             if (draft < DRAFT_6) {
                 throw new Exception("invalid schema: boolean schema is not supported in draft-04");
             }
             return;
         }
-        if (node.isArray()) {
-            for (JsonNode n : node) compileSubSchema(n, draft);
-            return;
+        if (!node.isObject()) {
+            throw new Exception("invalid schema: a schema must be an object");
         }
-        if (!node.isObject()) return;
-        checkExclusiveKeyword(node, "exclusiveMinimum", "minimum", draft);
-        checkExclusiveKeyword(node, "exclusiveMaximum", "maximum", draft);
-        var fields = node.fields();
-        while (fields.hasNext()) {
-            var e = fields.next();
-            String k = e.getKey();
-            JsonNode v = e.getValue();
-            if (k.equals("pattern") && v.isTextual()) {
-                compile(v.asText());
-            } else if (k.equals("patternProperties") && v.isObject()) {
-                var pn = v.fieldNames();
-                while (pn.hasNext()) compile(pn.next());
-                for (JsonNode sub : v) compileSubSchema(sub, draft);
-            } else if ((k.equals("properties") || k.equals("definitions")) && v.isObject()) {
-                for (JsonNode sub : v) compileSubSchema(sub, draft);
-            } else if (k.equals("dependencies") && v.isObject()) {
-                for (JsonNode sub : v) {
-                    if (!sub.isArray()) compileSubSchema(sub, draft);
-                }
-            } else if ((k.equals("contains") || k.equals("propertyNames")) && draft >= DRAFT_6) {
-                compileSubSchema(v, draft);
-            } else if ((k.equals("if") || k.equals("then") || k.equals("else")) && draft >= DRAFT_7) {
-                compileSubSchema(v, draft);
-            } else if (k.equals("items") || k.equals("additionalItems") || k.equals("additionalProperties")
-                    || k.equals("allOf") || k.equals("anyOf") || k.equals("oneOf") || k.equals("not")) {
-                compileSubSchema(v, draft);
+        String idKey = draft == DRAFT_4 || (draft == HYBRID && node.has("id")) ? "id" : "$id";
+        mustBe(node, idKey, JsonNode::isTextual, "a string");
+        if (node.has("definitions")) {
+            mustBe(node, "definitions", JsonNode::isObject, "an object");
+            for (JsonNode sub : node.get("definitions")) compile(sub, draft);
+        }
+        mustBe(node, "title", JsonNode::isTextual, "a string");
+        mustBe(node, "description", JsonNode::isTextual, "a string");
+        if (node.has("$ref")) {
+            mustBe(node, "$ref", JsonNode::isTextual, "a string");
+            if (refPool.add(node.get("$ref").asText())) {
+                compile(resolveRef(node.get("$ref").asText()), refDraft != null ? refDraft : draft);
+                return;
             }
         }
+        if (node.has("type")) {
+            JsonNode t = node.get("type");
+            Set<String> seen = new HashSet<>();
+            for (JsonNode n : t.isArray() ? t : List.of(t)) {
+                if (!n.isTextual() || !TYPES.contains(n.asText())) {
+                    throw new Exception("invalid schema: type must be one of " + TYPES + " or an array of them");
+                }
+                if (!seen.add(n.asText())) throw new Exception("invalid schema: duplicated type " + n.asText());
+            }
+        }
+        if (node.has("properties")) {
+            mustBe(node, "properties", JsonNode::isObject, "an object");
+            for (JsonNode sub : node.get("properties")) compile(sub, draft);
+        }
+        for (String kw : new String[] {"additionalProperties", "additionalItems"}) {
+            if (node.has(kw) && !node.get(kw).isBoolean()) { // a boolean at every draft, even where booleans are no schema
+                if (!node.get(kw).isObject()) throw new Exception("invalid schema: " + kw + " must be a boolean or a schema");
+                compile(node.get(kw), draft);
+            }
+        }
+        if (node.has("patternProperties")) {
+            mustBe(node, "patternProperties", JsonNode::isObject, "an object");
+            for (Iterator<java.util.Map.Entry<String, JsonNode>> it = node.get("patternProperties").fields(); it.hasNext(); ) {
+                var e = it.next();
+                compile(e.getKey());
+                compile(e.getValue(), draft);
+            }
+        }
+        if (draft >= DRAFT_6 && node.has("propertyNames")) compile(node.get("propertyNames"), draft);
+        if (node.has("dependencies")) {
+            mustBe(node, "dependencies", JsonNode::isObject, "an object");
+            for (JsonNode dep : node.get("dependencies")) {
+                if (!dep.isArray()) {
+                    compile(dep, draft);
+                } else {
+                    for (JsonNode d : dep) {
+                        if (!d.isTextual()) throw new Exception("invalid schema: a dependency must be a schema or an array of strings");
+                    }
+                }
+            }
+        }
+        if (node.has("items")) {
+            JsonNode items = node.get("items");
+            for (JsonNode sub : items.isArray() ? items : List.of(items)) compile(sub, draft);
+        }
+        if (node.has("multipleOf")) {
+            mustBe(node, "multipleOf", JsonNode::isNumber, "a number");
+            if (!positive(node.get("multipleOf"))) throw new Exception("invalid schema: multipleOf must be greater than 0");
+        }
+        mustBe(node, "minimum", JsonNode::isNumber, "a number");
+        checkExclusiveKeyword(node, "exclusiveMinimum", "minimum", draft);
+        mustBe(node, "maximum", JsonNode::isNumber, "a number");
+        checkExclusiveKeyword(node, "exclusiveMaximum", "maximum", draft);
+        if (count(node, "minLength", -1) > count(node, "maxLength", Long.MAX_VALUE)) {
+            throw new Exception("invalid schema: minLength cannot be greater than maxLength");
+        }
+        if (node.has("pattern")) {
+            mustBe(node, "pattern", JsonNode::isTextual, "a string");
+            compile(node.get("pattern").asText());
+        }
+        mustBe(node, "format", JsonNode::isTextual, "a string");
+        if (count(node, "minProperties", -1) > count(node, "maxProperties", Long.MAX_VALUE)) {
+            throw new Exception("invalid schema: minProperties cannot be greater than maxProperties");
+        }
+        if (node.has("required")) {
+            mustBe(node, "required", JsonNode::isArray, "an array");
+            Set<String> seen = new HashSet<>();
+            for (JsonNode r : node.get("required")) {
+                if (!r.isTextual()) throw new Exception("invalid schema: required items must be strings");
+                if (!seen.add(r.asText())) throw new Exception("invalid schema: required items must be unique");
+            }
+        }
+        count(node, "minItems", -1);
+        count(node, "maxItems", -1);
+        mustBe(node, "uniqueItems", JsonNode::isBoolean, "a boolean");
+        if (draft >= DRAFT_6 && node.has("contains")) compile(node.get("contains"), draft);
+        if (node.has("enum")) {
+            mustBe(node, "enum", JsonNode::isArray, "an array");
+            JsonNode en = node.get("enum");
+            for (int i = 0; i < en.size(); i++) {
+                for (int j = 0; j < i; j++) {
+                    if (same(en.get(i), en.get(j))) throw new Exception("invalid schema: enum items must be unique");
+                }
+            }
+        }
+        for (String kw : new String[] {"oneOf", "anyOf", "allOf"}) {
+            if (node.has(kw)) {
+                mustBe(node, kw, JsonNode::isArray, "an array");
+                for (JsonNode sub : node.get(kw)) compile(sub, draft);
+            }
+        }
+        if (node.has("not")) compile(node.get("not"), draft);
+        if (draft >= DRAFT_7) {
+            for (String kw : new String[] {"if", "then", "else"}) {
+                if (node.has(kw)) compile(node.get(kw), draft);
+            }
+        }
+    }
+
+    private static final Set<String> TYPES = new java.util.TreeSet<>(
+            List.of("array", "boolean", "integer", "number", "null", "object", "string"));
+
+    private static void mustBe(JsonNode node, String kw, java.util.function.Predicate<JsonNode> ok, String what) throws Exception {
+        if (node.has(kw) && !ok.test(node.get(kw))) {
+            throw new Exception("invalid schema: " + kw + " must be " + what);
+        }
+    }
+
+    /**
+     * gojsonschema's mustBeInteger plus the {@code >= 0} rule: an integer literal that fits int64 ({@code 1.0},
+     * {@code 1e2} and {@code 2^63} are refused; a {@code -0} literal is read as -0.0 by this validator and is accepted).
+     * Returns the value, or {@code absent} when the keyword is not there.
+     */
+    private static long count(JsonNode node, String kw, long absent) throws Exception {
+        if (!node.has(kw)) return absent;
+        JsonNode v = node.get(kw);
+        boolean negZero = v.isDouble() && v.doubleValue() == 0.0;
+        if (!negZero && !(v.isIntegralNumber() && v.canConvertToLong())) {
+            throw new Exception("invalid schema: " + kw + " must be an integer");
+        }
+        if (v.asLong() < 0) throw new Exception("invalid schema: " + kw + " must be greater than or equal to 0");
+        return v.asLong();
+    }
+
+    private static boolean positive(JsonNode n) {
+        double d = n.doubleValue();
+        return Double.isInfinite(d) ? d > 0 : n.decimalValue().signum() > 0;
+    }
+
+    /** The node a local {@code $ref} points at; a fragment that is not a JSON pointer selects the whole document. */
+    private JsonNode resolveRef(String ref) throws Exception {
+        if (!ref.startsWith("#")) {
+            throw new Exception("unsupported remote $ref " + ref);
+        }
+        JsonNode target = ref.startsWith("#/") ? root.at(pointer(ref.substring(1))) : root;
+        if (target.isMissingNode()) {
+            throw new Exception("unresolvable $ref " + ref);
+        }
+        return target;
     }
 
     private static void checkExclusiveKeyword(JsonNode schema, String excl, String bound, int draft) throws Exception {
@@ -348,10 +482,7 @@ public final class JsonSchemaValidator {
         if (depth > 64) { // schema levels that read the same instance node; instance depth is not capped, like gojsonschema
             throw new Exception("schema nesting too deep");
         }
-        if (schema.isBoolean()) {
-            if (draft < DRAFT_6) {
-                throw new Exception("invalid schema at " + path);
-            }
+        if (schema.isBoolean()) { // draft-04 booleans were refused at load
             if (!schema.booleanValue()) {
                 errors.add(path + ": schema is false");
             }
@@ -361,18 +492,13 @@ public final class JsonSchemaValidator {
             throw new Exception("invalid schema at " + path);
         }
         if (schema.has("$ref")) {
-            String ref = schema.get("$ref").asText();
-            if (!ref.startsWith("#")) {
-                throw new Exception("unsupported remote $ref " + ref);
+            int saved = draft;
+            if (refDraft != null) draft = refDraft;
+            try {
+                return check(resolveRef(schema.get("$ref").asText()), inst, path, depth + 1);
+            } finally {
+                draft = saved;
             }
-            JsonNode target = ref.equals("#") ? root : root.at(pointer(ref.substring(1)));
-            if (target.isMissingNode()) {
-                throw new Exception("unresolvable $ref " + ref);
-            }
-            if (compiledRefs.add(target)) {
-                compileSubSchema(target, draft);
-            }
-            return check(target, inst, path, depth + 1);
         }
         if (schema.has("type") && !typeMatches(schema.get("type"), inst)) {
             errors.add(path + ": invalid type, expected " + schema.get("type"));
@@ -399,10 +525,10 @@ public final class JsonSchemaValidator {
         if (inst.isTextual()) {
             String s = inst.asText();
             int len = s.codePointCount(0, s.length());
-            if (schema.has("minLength") && len < schema.get("minLength").asInt()) {
+            if (schema.has("minLength") && len < schema.get("minLength").asLong()) {
                 errors.add(path + ": string length must be >= " + schema.get("minLength"));
             }
-            if (schema.has("maxLength") && len > schema.get("maxLength").asInt()) {
+            if (schema.has("maxLength") && len > schema.get("maxLength").asLong()) {
                 errors.add(path + ": string length must be <= " + schema.get("maxLength"));
             }
             if (schema.has("pattern") && !find(schema.get("pattern").asText(), s)) {
@@ -513,10 +639,10 @@ public final class JsonSchemaValidator {
                 }
             }
         }
-        if (schema.has("minProperties") && inst.size() < schema.get("minProperties").asInt()) {
+        if (schema.has("minProperties") && inst.size() < schema.get("minProperties").asLong()) {
             errors.add(path + ": must have at least " + schema.get("minProperties") + " properties");
         }
-        if (schema.has("maxProperties") && inst.size() > schema.get("maxProperties").asInt()) {
+        if (schema.has("maxProperties") && inst.size() > schema.get("maxProperties").asLong()) {
             errors.add(path + ": must have at most " + schema.get("maxProperties") + " properties");
         }
         JsonNode props = schema.get("properties");
@@ -576,10 +702,10 @@ public final class JsonSchemaValidator {
     }
 
     private void checkArray(JsonNode schema, JsonNode inst, String path, int depth) throws Exception {
-        if (schema.has("minItems") && inst.size() < schema.get("minItems").asInt()) {
+        if (schema.has("minItems") && inst.size() < schema.get("minItems").asLong()) {
             errors.add(path + ": must have at least " + schema.get("minItems") + " items");
         }
-        if (schema.has("maxItems") && inst.size() > schema.get("maxItems").asInt()) {
+        if (schema.has("maxItems") && inst.size() > schema.get("maxItems").asLong()) {
             errors.add(path + ": must have at most " + schema.get("maxItems") + " items");
         }
         if (schema.has("uniqueItems") && schema.get("uniqueItems").asBoolean()) {
@@ -595,7 +721,15 @@ public final class JsonSchemaValidator {
         for (int i = 0; i < inst.size(); i++) {
             JsonNode s = null;
             if (items != null && items.isArray()) {
-                s = i < items.size() ? items.get(i) : schema.get("additionalItems");
+                if (i < items.size()) {
+                    s = items.get(i);
+                } else if (items.size() > 0 && schema.has("additionalItems")) { // gojsonschema: only after a non-empty items array
+                    s = schema.get("additionalItems");
+                    if (s.isBoolean()) { // a boolean at any draft: true allows, false refuses (once, like Go)
+                        if (!s.booleanValue() && i == items.size()) errors.add(path + ": additional items are not allowed");
+                        s = null;
+                    }
+                }
             } else if (items != null) {
                 s = items;
             }
