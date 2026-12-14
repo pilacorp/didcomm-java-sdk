@@ -1,5 +1,6 @@
 package com.pila.credential.vc;
 
+import com.pila.credential.common.util.Rfc3339;
 import com.pila.credential.common.util.VCUtil;
 
 import java.time.Instant;
@@ -28,8 +29,11 @@ public class CredentialHelper {
         CredentialData vcJSON = new CredentialData();
 
         if (vcc.getContext() != null && !vcc.getContext().isEmpty()) {
-            List<Object> validatedContext = VCUtil.serializeContexts(vcc.getContext());
-            vcJSON.put("@context", validatedContext);
+            try {
+                vcJSON.put("@context", VCUtil.serializeContexts(vcc.getContext()));
+            } catch (Exception e) {
+                throw new IllegalArgumentException("invalid @context: " + e.getMessage(), e);
+            }
         }
 
         if (vcc.getId() != null && !vcc.getId().isEmpty()) {
@@ -53,18 +57,72 @@ public class CredentialHelper {
         }
 
         if (vcc.getCredentialStatus() != null && !vcc.getCredentialStatus().isEmpty()) {
+            for (int i = 0; i < vcc.getCredentialStatus().size(); i++) {
+                String type = vcc.getCredentialStatus().get(i).getType();
+                if (type == null || type.isEmpty()) {
+                    throw new IllegalArgumentException("credentialStatus[" + i + "].type is required");
+                }
+            }
             vcJSON.put("credentialStatus", serializeStatuses(vcc.getCredentialStatus()));
         }
 
+        if (vcc.getTermsOfUse() != null && !vcc.getTermsOfUse().isEmpty()) {
+            List<Object> terms = new ArrayList<>();
+            for (int i = 0; i < vcc.getTermsOfUse().size(); i++) {
+                TermsOfUse t = vcc.getTermsOfUse().get(i);
+                if (t.getType() == null || t.getType().isEmpty()) {
+                    throw new IllegalArgumentException("termsOfUse[" + i + "].type is required");
+                }
+                terms.add(serializeTermsOfUse(t));
+            }
+            vcJSON.put("termsOfUse", terms);
+        }
+
         if (vcc.getValidFrom() != null) {
-            vcJSON.put("validFrom", vcc.getValidFrom().toString());
+            vcJSON.put("validFrom", Rfc3339.format(vcc.getValidFrom()));
         }
 
         if (vcc.getValidUntil() != null) {
-            vcJSON.put("validUntil", vcc.getValidUntil().toString());
+            vcJSON.put("validUntil", Rfc3339.format(vcc.getValidUntil()));
         }
 
+        // Shared by every credential type, so all of them reject a credential missing a required property.
+        CredentialSupport.requireCredentialProperties(vcJSON);
+
         return vcJSON;
+    }
+
+    /** Type is required by the W3C data model, so it is always written. */
+    public static CredentialData serializeTermsOfUse(TermsOfUse term) {
+        CredentialData result = new CredentialData();
+        result.put("type", term.getType());
+        if (term.getId() != null && !term.getId().isEmpty()) {
+            result.put("id", term.getId());
+        }
+        return result;
+    }
+
+    /** Parses termsOfUse (single object or array). */
+    public static void parseTermsOfUse(CredentialData c, CredentialContents contents) throws Exception {
+        Object raw = c.get("termsOfUse");
+        if (raw == null) {
+            return;
+        }
+        List<Object> items = raw instanceof List<?> l ? new ArrayList<>(l) : List.of(raw);
+        for (Object item : items) {
+            if (!(item instanceof Map<?, ?> m)) {
+                throw new Exception("unsupported termsOfUse format: "
+                        + (item != null ? item.getClass().getName() : "null"));
+            }
+            TermsOfUse t = new TermsOfUse();
+            if (m.get("id") instanceof String id) {
+                t.setId(id);
+            }
+            if (m.get("type") instanceof String type) {
+                t.setType(type);
+            }
+            contents.getTermsOfUse().add(t);
+        }
     }
 
     /**
@@ -109,8 +167,8 @@ public class CredentialHelper {
      */
     public static CredentialData serializeSchema(Schema schema) {
         CredentialData result = new CredentialData();
-        result.put("id", schema.getId());
-        result.put("type", schema.getType());
+        result.put("id", schema.getId() == null ? "" : schema.getId());
+        result.put("type", schema.getType() == null ? "" : schema.getType());
         return result;
     }
 
@@ -203,9 +261,9 @@ public class CredentialHelper {
      * Parses issuer from CredentialData.
      */
     public static void parseIssuer(CredentialData c, CredentialContents contents) {
-        Object issuerObj = c.get("issuer");
-        if (issuerObj instanceof String) {
-            contents.setIssuer((String) issuerObj);
+        String issuer = com.pila.credential.common.util.Vcdm.didFromField(c.get("issuer"));
+        if (issuer != null) {
+            contents.setIssuer(issuer);
         }
     }
 
@@ -216,7 +274,7 @@ public class CredentialHelper {
         Object validFromObj = c.get("validFrom");
         if (validFromObj instanceof String) {
             try {
-                contents.setValidFrom(Instant.parse((String) validFromObj));
+                contents.setValidFrom(Rfc3339.parse((String) validFromObj));
             } catch (Exception e) {
                 throw new Exception("failed to parse validFrom: " + e.getMessage(), e);
             }
@@ -225,7 +283,7 @@ public class CredentialHelper {
         Object validUntilObj = c.get("validUntil");
         if (validUntilObj instanceof String) {
             try {
-                contents.setValidUntil(Instant.parse((String) validUntilObj));
+                contents.setValidUntil(Rfc3339.parse((String) validUntilObj));
             } catch (Exception e) {
                 throw new Exception("failed to parse validUntil: " + e.getMessage(), e);
             }
@@ -390,21 +448,23 @@ public class CredentialHelper {
      * Parses a string field from a JSON object.
      */
     public static String parseStringField(CredentialData obj, String fieldName) throws Exception {
-        Object value = obj.get(fieldName);
-        if (value != null) {
-            if (value instanceof String) {
-                return (String) value;
-            }
-            throw new Exception("field \"" + fieldName + "\" must be a string, got " + value.getClass().getName());
+        if (!obj.containsKey(fieldName)) {
+            return null;
         }
-        return null;
+        Object value = obj.get(fieldName);
+        if (value instanceof String s) {
+            return s;
+        }
+        throw new Exception("field \"" + fieldName + "\" must be a string, got "
+                + (value == null ? "null" : value.getClass().getName()));
     }
 
     /**
-     * Validates a credential (bypassed - throws UnsupportedOperationException).
+     * Validates a credential against every credentialSchema it names (JSON Schema draft-07 core; see
+     * {@link com.pila.credential.common.schema.JsonSchemaValidator}).
      */
-    public static void validateCredential(CredentialData m) throws Exception {
-        throw new UnsupportedOperationException("Schema validation is not yet implemented");
+    public static void validateCredential(CredentialData m, CredentialOptions opts) throws Exception {
+        CredentialSupport.validateSchema(m, opts);
     }
 
     /**
