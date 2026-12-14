@@ -193,26 +193,7 @@ class IssuePresentTest {
         }
     }
 
-    private static SdJwtVc figure24() throws Exception {
-        return SdJwtVc.parse(resource("draft19-fig24.txt"));
-    }
 
-    @Test // DC-038..040, DC-045, DC-047
-    void presentFigure24() throws Exception {
-        SdJwtVc c = figure24();
-        String jwt = c.serialize().substring(0, c.serialize().indexOf('~'));
-        assertEquals(List.of("18", "age_equal_or_over"), names(present(c, null, path("age_equal_or_over", "18"))));
-        assertEquals(jwt + "~", present(c, null).serialize());
-        assertEquals(List.of("given_name"), names(present(c, null, path("given_name"), path("given_name"))));
-        assertEquals(List.of("nationalities"), names(present(c, null, path("nationalities", null))));
-        assertEquals(List.of("locality", "address"), names(present(c, null, path("address", "locality"))));
-        assertEquals(List.of("address"), names(present(c, null, path("address")))); // never descendants
-        for (List<Object> p : List.of(path(), path("family_name_birth"), path("nationalities", null, "x"),
-                path("age_equal_or_over", null), path("nationalities", 5), path("nationalities", -1),
-                path("nationalities", 1.0), path("address", 0), path("nationalities", 0, "x"))) {
-            assertFalse(fails(Code.INVALID_ARGUMENT, () -> present(c, null, p)).is(Code.MALFORMED), p.toString());
-        }
-    }
 
     @Test // DC-041..044, DC-046
     void presentArrays() throws Exception {

@@ -1,30 +1,19 @@
 package com.pila.credential.common;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import org.bouncycastle.asn1.sec.SECNamedCurves;
 
-import java.io.InputStream;
+import java.math.BigInteger;
 
-/** go-fixtures/parity-common-proofs.json: values produced by go-credential-sdk v1.14.1. */
+/** The throwaway secp256k1 test key shared by the parity tests, and its compressed public key. */
 final class Vectors {
-    /** Throwaway test key (also used to produce the vectors). */
     static final String SECP_KEY = "0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318";
 
-    private final JsonNode json;
-
-    private Vectors(JsonNode json) {
-        this.json = json;
+    private Vectors() {
     }
 
-    static Vectors load() throws Exception {
-        try (InputStream in = Vectors.class.getResourceAsStream("/go-fixtures/parity-common-proofs.json")) {
-            org.junit.jupiter.api.Assumptions.assumeTrue(in != null, "local fixture not in the repository");
-            return new Vectors(new ObjectMapper().readTree(in));
-        }
-    }
-
-    String get(String name) {
-        return json.get(name).asText();
+    static String secpPublic() {
+        return hex(SECNamedCurves.getByName("secp256k1").getG()
+                .multiply(new BigInteger(SECP_KEY.substring(2), 16)).getEncoded(true));
     }
 
     static String hex(byte[] b) {

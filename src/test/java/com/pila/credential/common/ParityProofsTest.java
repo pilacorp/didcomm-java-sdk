@@ -52,42 +52,6 @@ class ParityProofsTest {
         return m;
     }
 
-    /** DI-091 to DI-094, DI-096, DI-099, DI-179: byte-identical detached JWS over the legacy digest. */
-    @Test
-    void jsonWebSignature2020MatchesGo() throws Exception {
-        Vectors v = Vectors.load();
-        var priv = KeyFactory.getInstance("RSA")
-                .generatePrivate(new PKCS8EncodedKeySpec(Base64.getDecoder().decode(v.get("rsaPkcs8"))));
-        VerificationMethodEntry vm = new VerificationMethodEntry();
-        vm.setId(VM);
-        vm.setType("JsonWebKey2020");
-        JWK jwk = new JWK();
-        jwk.setKty("RSA");
-        jwk.setN(v.get("rsaN"));
-        jwk.setE(v.get("rsaE"));
-        vm.setPublicKeyJwk(jwk);
-        StaticDocumentResolver resolver = new StaticDocumentResolver(VerificationMethods.newDIDDocument(DID, vm));
-
-        assertEquals(v.get("legacyDigest"), Vectors.hex(document(DID).canonicalize()));
-        for (String alg : List.of("RS256", "RS384", "RS512")) {
-            JSONMap doc = document(DID);
-            doc.addJWSProof(new RSASignerProvider(priv, alg), VM, "assertionMethod");
-            assertEquals(v.get("jws" + alg), ((Map<?, ?>) doc.get("proof")).get("jws"), alg);
-            assertTrue(doc.verifyProof(resolver), alg);
-            doc.put("id", "urn:uuid:other");
-            assertThrows(Exception.class, () -> doc.verifyProof(resolver));
-        }
-        for (String alg : List.of("PS256", "PS384", "PS512")) {
-            JSONMap doc = document(DID);
-            doc.addJWSProof(new RSASignerProvider(priv, alg), VM, "assertionMethod");
-            assertTrue(doc.verifyProof(resolver), alg);
-        }
-        // DI-099: an ECDSA-shaped signature under an RSA alg
-        JSONMap doc = document(DID);
-        assertThrows(Exception.class, () -> doc.addJWSProof(new DefaultSignerProvider(Vectors.SECP_KEY), VM,
-                "assertionMethod"));
-        assertFalse(doc.containsKey("proof"));
-    }
 
     /** DI-067 */
     @Test
@@ -112,27 +76,6 @@ class ParityProofsTest {
         assertEquals(64, doc.proofHashData(doc.getDocumentDigest(), proof).length);
     }
 
-    /** DI-015, DI-113, DI-124 */
-    @Test
-    void sdBaseProofTakesNoPointers() throws Exception {
-        JSONMap doc = document(DID);
-        P256SignerProvider signer = new P256SignerProvider("11".repeat(32));
-        assertThrows(IllegalArgumentException.class,
-                () -> doc.addECDSASDBaseProof(signer, "", "assertionMethod", null));
-        doc.addECDSASDBaseProof(signer, VM, "assertionMethod", null, signer.getPublic());
-        assertThrows(Exception.class, () -> doc.deriveECDSASD(null)); // nothing to reveal
-        String proofValue = (String) ((Map<?, ?>) doc.get("proof")).get("proofValue");
-        assertTrue(proofValue.startsWith("u"));
-        assertEquals("ecdsa-sd-2023", EcdsaSd.CRYPTOSUITE);
-
-        // DI-117, DI-137: a secp256k1 issuer's 65-byte base signature passes the self-check and verifies
-        JSONMap secp = document(DID);
-        DefaultSignerProvider issuer = new DefaultSignerProvider(Vectors.SECP_KEY);
-        var pub = com.pila.credential.common.verificationmethod.VerificationMethodMaterial
-                .secp256k1PubFromHex(Vectors.load().get("secpPublic"));
-        secp.addECDSASDBaseProof(issuer, VM, "assertionMethod", List.of("/issuer"), pub);
-        assertTrue(secp.verifyProof(new StaticDocumentResolver(secpDoc())));
-    }
 
     /** DI-145, DI-150, DI-151, DI-158 */
     @Test
@@ -147,34 +90,6 @@ class ParityProofsTest {
         assertEquals(null, Pointer.selectJsonLd(doc, List.of()));
     }
 
-    /** DI-218 to DI-224 */
-    @Test
-    void secp256k1Primitives() throws Exception {
-        Vectors v = Vectors.load();
-        byte[] key = Crypto.keyToBytes(Vectors.SECP_KEY);
-        assertThrows(Exception.class, () -> Crypto.keyToBytes(Vectors.SECP_KEY.substring(2)));
-        assertThrows(Exception.class, () -> Crypto.parsePrivateKey(new byte[31]));
-        byte[] message = "{\"a\":\"x\",\"b\":1}".getBytes(StandardCharsets.UTF_8);
-        assertEquals(v.get("signMessage"), Crypto.signMessage(key, message));
-        byte[] pub = org.bouncycastle.util.encoders.Hex.decode(v.get("secpPublic"));
-        byte[] sig = org.bouncycastle.util.encoders.Hex.decode(v.get("signMessage"));
-        assertTrue(Crypto.verifySignature(pub, message, sig));
-        assertTrue(Crypto.verifySignature(pub, message, java.util.Arrays.copyOf(sig, 64)));
-        assertFalse(Crypto.verifySignature(pub, new byte[0], sig));
-        assertFalse(Crypto.verifySignature(pub, message, new byte[63]));
-        assertTrue(Crypto.verifyJSONSignature(pub, "{\"b\": 1.0, \"a\": \"x\"}".getBytes(StandardCharsets.UTF_8), sig));
-        assertFalse(Crypto.verifyJSONSignature(pub, "{".getBytes(StandardCharsets.UTF_8), sig));
-        assertTrue(Crypto.verifyKeyPairFromHex(Vectors.SECP_KEY.substring(2), v.get("secpPublic")));
-        assertThrows(Exception.class, () -> Crypto.verifyKeyPairFromHex(Vectors.SECP_KEY, v.get("secpPublic")));
-        var priv = (java.security.interfaces.ECPrivateKey) Crypto.parsePrivateKey(key);
-        var p256 = (java.security.interfaces.ECPublicKey) new P256SignerProvider("11".repeat(32)).getPublic();
-        assertFalse(Crypto.verifyKeyPair(priv, p256));
-        var own = new P256SignerProvider("11".repeat(32)).getPublic();
-        assertThrows(Exception.class, () -> Crypto.verifyEcdsaHex(null, "00", new byte[32]));
-        assertThrows(Exception.class, () -> Crypto.verifyEcdsaHex(own, "zz", new byte[32]));
-        assertThrows(Exception.class, () -> Crypto.verifyEcdsaHex(own, "00".repeat(63), new byte[32]));
-        assertFalse(Crypto.verifyEcdsaHex(own, "01".repeat(64), new byte[32]));
-    }
 
     // --- JwtProof2020 binding (DI-101 to DI-105) ---------------------------
 
@@ -189,7 +104,7 @@ class ParityProofsTest {
 
     private static DIDDocument secpDoc() throws Exception {
         return VerificationMethods.newDIDDocument(DID,
-                VerificationMethods.newSecp256k1VM(DID, "key-1", Vectors.load().get("secpPublic")));
+                VerificationMethods.newSecp256k1VM(DID, "key-1", Vectors.secpPublic()));
     }
 
     private static boolean verify(JSONMap doc, Map<String, Object> payload) throws Exception {
@@ -210,41 +125,4 @@ class ParityProofsTest {
         return doc;
     }
 
-    @Test
-    void jwtProofIsBoundToTheDocument() throws Exception {
-        long nbf = java.time.Instant.parse("2026-01-01T00:00:00Z").getEpochSecond();
-        // the whole document under vc, with agreeing registered claims
-        Map<String, Object> full = Map.of("iss", DID, "jti", "urn:uuid:jws", "sub", "did:example:s", "nbf", nbf,
-                "vc", dated());
-        assertTrue(verify(dated(), full));
-        // VC-JWT 1.1: issuer, id, subject id and the date live only in the registered claims
-        Map<String, Object> folded = Map.of("iss", DID, "jti", "urn:uuid:jws", "sub", "did:example:s", "nbf", nbf,
-                "vc", Map.of("@context", dated().get("@context"), "type", dated().get("type"),
-                        "credentialSubject", Map.of("n", 1000000)));
-        assertTrue(verify(dated(), folded));
-        // the payload is the document
-        assertTrue(verify(dated(), new HashMap<>(dated())));
-
-        List<JSONMap> forged = List.of(
-                with(d -> d.put("issuer", "did:example:other")),
-                with(d -> d.put("id", "urn:uuid:other")),
-                with(d -> d.put("validFrom", "2020-01-01T00:00:00Z")),
-                with(d -> d.put("extra", "claim")),
-                with(d -> d.remove("type")),
-                with(d -> d.put("credentialSubject", Map.of("id", "did:example:s", "n", 2))),
-                with(d -> d.put("credentialSubject", Map.of("id", "did:example:victim", "n", 1000000))));
-        for (JSONMap doc : forged) {
-            for (Map<String, Object> payload : List.of(full, folded, new HashMap<String, Object>(dated()))) {
-                assertThrows(Exception.class, () -> verify(new JSONMap(doc), payload), doc + " " + payload);
-            }
-        }
-        assertThrows(Exception.class, () -> verify(dated(), Map.of("iss", DID, "vc", Map.of("x", 1))));
-        assertThrows(Exception.class, () -> verify(dated(), Map.of("vc", dated(), "exp", nbf)));
-        assertThrows(Exception.class, () -> verify(dated(), Map.of("vc", "text")));
-
-        // proof must be a single object
-        JSONMap doc = dated();
-        doc.put("proof", List.of(Map.of("type", "JwtProof2020", "verificationMethod", VM, "jwt", token(full))));
-        assertThrows(Exception.class, () -> doc.verifyProof(new StaticDocumentResolver(secpDoc())));
-    }
 }

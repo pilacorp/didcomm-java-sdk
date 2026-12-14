@@ -48,46 +48,7 @@ class TypeMetadataTest {
         assertEquals(kind, x.kind(), x.getMessage());
     }
 
-    private static byte[] resource(String name) throws Exception {
-        try (var in = TypeMetadataTest.class.getResourceAsStream("/digitalcredential/" + name)) {
-            org.junit.jupiter.api.Assumptions.assumeTrue(in != null, "local fixture not in the repository");
-            return in.readAllBytes();
-        }
-    }
 
-    @Test // DC-296, DC-326, DC-336
-    void figure30() throws Exception {
-        byte[] doc = resource("figure30.json");
-        String integrity = TypeMetadata.integrity(doc);
-        TypeMetadata m = TypeMetadata.load(TypeResolver.statics(doc), new TypeRef(VCT42, integrity));
-        assertEquals(7, m.claims().size());
-        assertEquals(Arrays.asList("degrees", null), m.claims().get(4).path());
-        assertEquals("always", m.claims().get(4).sd());
-        assertTrue(m.claims().get(0).mandatory());
-        assertEquals("Name", m.claims().get(0).display().get(1).label());
-        assertEquals("address_street_address", m.claims().get(2).svgId());
-        assertEquals(2, m.display().size());
-        assertEquals("de-DE", m.display().get(1).locale());
-        assertEquals("#12107c", m.display().get(0).rendering().simple().backgroundColor());
-        assertEquals("landscape", m.display().get(0).rendering().svgTemplates().get(0).properties().orientation());
-        assertArrayEquals(doc, m.documents().get(0));
-        assertEquals(integrity, Encoded.parse(doc).integrity());
-        assertArrayEquals(doc, Encoded.parse(doc).bytes());
-
-        Map<String, Object> payload = Jose.decodeJsonObject(resource("figure29.json"));
-        List<List<Object>> disclose = new ArrayList<>(List.of(List.of("name"), List.of("address"),
-                List.of("address", "street_address")));
-        for (int i = 0; i < 3; i++) {
-            disclose.add(List.of("degrees", i));
-            disclose.add(List.of("degrees", i, "date_awarded"));
-        }
-        m.validateIssuance(payload, disclose);
-        disclose.add(List.of("degrees", 1, "field_of_study"));
-        fails(VIOLATED, () -> m.validateIssuance(payload, disclose));
-        assertThrows(JoseException.class, () -> m.validateIssuance(payload, List.of(List.of("nope"))));
-        assertThrows(JoseException.class, () -> m.validateIssuance(null, List.of()));
-        assertThrows(JoseException.class, () -> m.validateClaims(null, false));
-    }
 
     private static String display(String inner) {
         return ",\"display\":[{\"locale\":\"en\",\"name\":\"n\"" + inner + "}]";

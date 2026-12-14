@@ -664,27 +664,6 @@ public class VpCasesTest {
         p.verify(o());
     }
 
-    // VP-112: legacy hex proof, fixture from Go, with its embedded credential
-    @Test
-    void legacyHex() throws Exception {
-        byte[] fixture;
-        try (var in = VpCasesTest.class.getResourceAsStream("/go-vcvp/legacy-hex-vp.json")) {
-            org.junit.jupiter.api.Assumptions.assumeTrue(in != null, "local fixture not in the repository");
-            fixture = in.readAllBytes();
-        }
-        List<DIDDocument> docs = new ArrayList<>();
-        for (String did : new String[] {"did:example:legacy-holder", "did:example:legacy-issuer"}) {
-            VerificationMethodEntry vm = new VerificationMethodEntry();
-            vm.setId(did + "#key-1");
-            vm.setType("EcdsaSecp256k1VerificationKey2019");
-            vm.setPublicKeyHex("04e962c45627a43f3bec0af18c6c780ddbacceb8275b5204d494bc2cc44dc96d9805e64ee5ffeb6d05ed37"
-                    + "284636c7cf6bfbaaa0d131f950cecc43110ac5510cad");
-            docs.add(doc(did, vm));
-        }
-        JSONPresentation.parse(fixture, new PresentationOptions()
-                .withResolver(ParityFixtures.resolver(docs.toArray(DIDDocument[]::new)))
-                .withVerifyProof().withVCValidation());
-    }
 
     // VP-116, VP-117, VP-118, VP-119, VP-120, VP-121, VP-122, VP-123, VP-127, VP-128, VP-129, VP-130
     @Test

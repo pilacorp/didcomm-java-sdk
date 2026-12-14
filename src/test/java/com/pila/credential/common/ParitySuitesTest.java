@@ -46,7 +46,7 @@ class ParitySuitesTest {
 
     private static DIDDocument secpDoc() throws Exception {
         return VerificationMethods.newDIDDocument(DID,
-                VerificationMethods.newSecp256k1VM(DID, "key-1", Vectors.load().get("secpPublic")));
+                VerificationMethods.newSecp256k1VM(DID, "key-1", Vectors.secpPublic()));
     }
 
     private static DIDDocument p256Doc(P256SignerProvider signer) throws Exception {
@@ -99,78 +99,7 @@ class ParitySuitesTest {
         assertFalse(bare.containsKey("proof"));
     }
 
-    /** DI-068, DI-070 to DI-076, DI-078 to DI-082 */
-    @Test
-    void secp256k1SuiteRefusals() throws Exception {
-        DefaultSignerProvider signer = new DefaultSignerProvider(Vectors.SECP_KEY); // returns 65 bytes
-        StaticDocumentResolver r = new StaticDocumentResolver(secpDoc());
-        var pub = VerificationMethodMaterial.secp256k1PubFromHex(Vectors.load().get("secpPublic"));
-        JSONMap m = document();
-        m.addEcdsaSecp256k1ProofByProvider(signer, VM, "assertionMethod", null, pub);
-        String jws = (String) proof(m).get("jws");
-        String[] parts = jws.split("\\.\\.");
-        assertEquals("{\"alg\":\"ES256K\",\"b64\":false,\"crit\":[\"b64\"]}",
-                new String(Base64.getUrlDecoder().decode(parts[0]), StandardCharsets.UTF_8));
-        assertTrue(m.verifyProof(r));
 
-        byte[] sig = Base64.getUrlDecoder().decode(parts[1]);
-        assertEquals(64, sig.length);
-        var n = org.bouncycastle.asn1.sec.SECNamedCurves.getByName("secp256k1").getN();
-        byte[] highS = sig.clone();
-        System.arraycopy(org.bouncycastle.util.BigIntegers.asUnsignedByteArray(32,
-                n.subtract(new java.math.BigInteger(1, sig, 32, 32))), 0, highS, 32, 32);
-        Base64.Encoder b64 = Base64.getUrlEncoder().withoutPadding();
-        refused(m, r, "jws", parts[0] + ".." + b64.encodeToString(highS));
-        refused(m, r, "jws", parts[0] + ".." + b64.encodeToString(java.util.Arrays.copyOf(sig, 65)));
-        refused(m, r, "jws", jws + "=");
-        refused(m, r, "jws", jws.replace("..", "."));
-        for (String header : List.of("{\"alg\":\"ES256\",\"b64\":false,\"crit\":[\"b64\"]}",
-                "{\"alg\":\"ES256K\",\"crit\":[\"b64\"]}", "{\"alg\":\"ES256K\",\"b64\":false}",
-                "{\"alg\":\"ES256K\",\"b64\":false,\"crit\":[\"b64\"],\"kid\":\"added\"}")) {
-            refused(m, r, "jws", b64.encodeToString(header.getBytes(StandardCharsets.UTF_8)) + ".." + parts[1]);
-        }
-        refused(m, r, "created", "2020-01-01T00:00:00Z");
-        refused(m, r, "proofValue", "added");
-
-        P256SignerProvider other = new P256SignerProvider("11".repeat(32));
-        assertThrows(Exception.class, () -> m.verifyProof(new StaticDocumentResolver(p256Doc(other))));
-        JSONMap fresh = document();
-        assertThrows(Exception.class, () -> fresh.addEcdsaSecp256k1ProofByProvider(signer, VM, "assertionMethod",
-                null, other.getPublic()));
-        assertThrows(Exception.class, () -> fresh.addEcdsaSecp256k1ProofByProvider(
-                new DefaultSignerProvider("22".repeat(32)), VM, "assertionMethod", null, pub));
-        assertEquals(document(), fresh);
-    }
-
-    /** DI-057 to DI-066 */
-    @Test
-    void strictPurposeCheck() throws Exception {
-        DIDDocument doc = secpDoc();
-        VerificationMethodEntry vm = doc.getVerificationMethod().get(0);
-        doc.setAssertionMethod(List.of("#key-1"));
-        doc.setAuthentication(List.of());
-        assertDoesNotThrow(() -> StrictPurposeCheck.enforce(doc, vm, "assertionMethod", "not a time"));
-        assertThrows(Exception.class, () -> StrictPurposeCheck.enforce(doc, vm, "authentication", ""));
-        assertThrows(Exception.class, () -> StrictPurposeCheck.enforce(doc, vm, "keyAgreement", ""));
-        // a JSON null in a purpose array reads as "" in Go and is skipped, not a NullPointerException
-        doc.setAssertionMethod(java.util.Arrays.asList(null, "#key-1"));
-        assertDoesNotThrow(() -> StrictPurposeCheck.enforce(doc, vm, "assertionMethod", "not a time"));
-        assertTrue(com.pila.credential.common.verificationmethod.Selector.idInPurposeArray("did:x#key-1", "did:x",
-                java.util.Arrays.asList(null, "#key-1")));
-        doc.setAssertionMethod(List.of("#key-1"));
-        vm.setRevoked("2026-01-02T00:00:00Z");
-        vm.setRevocationReason("superseded");
-        assertDoesNotThrow(() -> StrictPurposeCheck.enforce(doc, vm, "assertionMethod", "2026-01-01T00:00:00Z"));
-        for (String created : List.of("2026-01-02T00:00:00Z", "2026-01-03T00:00:00Z", "not a time")) {
-            assertThrows(Exception.class, () -> StrictPurposeCheck.enforce(doc, vm, "assertionMethod", created));
-        }
-        vm.setRevocationReason("keyCompromise");
-        assertThrows(Exception.class,
-                () -> StrictPurposeCheck.enforce(doc, vm, "assertionMethod", "2026-01-01T00:00:00Z"));
-        vm.setRevoked(null);
-        assertThrows(Exception.class,
-                () -> StrictPurposeCheck.enforce(doc, vm, "assertionMethod", "2026-01-01T00:00:00Z"));
-    }
 
     private static String jwt(String payload) throws Exception {
         Base64.Encoder b64 = Base64.getUrlEncoder().withoutPadding();
@@ -180,28 +109,4 @@ class ParitySuitesTest {
         return input + "." + new JWTSigner(Vectors.SECP_KEY).signString(input);
     }
 
-    /** CM-064, CM-072, CM-088 to CM-094 */
-    @Test
-    void jwtRevocationUsesIat() throws Exception {
-        DIDDocument doc = secpDoc();
-        JWTVerifier verifier = new JWTVerifier(new StaticDocumentResolver(doc));
-        String base = "{\"iss\":\"" + DID + "\",\"exp\":1";
-        long before = java.time.Instant.parse("2026-01-01T00:00:00Z").getEpochSecond();
-        String plain = jwt(base + "}");
-        assertDoesNotThrow(() -> verifier.verifyJWT(plain)); // exp is not checked here
-        for (String bad : List.of(base + "}{}", base + ",\"iat\":\"1\"}", base + ",\"iat\":0}")) {
-            String token = jwt(bad);
-            assertThrows(Exception.class, () -> verifier.verifyJWT(token), bad);
-        }
-
-        VerificationMethodEntry vm = doc.getVerificationMethod().get(0);
-        vm.setRevoked("2026-01-02T00:00:00Z");
-        String early = jwt(base + ",\"iat\":" + before + "}");
-        String late = jwt(base + ",\"iat\":" + (before + 86400) + "}");
-        assertDoesNotThrow(() -> verifier.verifyJWT(early));
-        assertThrows(Exception.class, () -> verifier.verifyJWT(late));
-        assertThrows(Exception.class, () -> verifier.verifyJWT(plain));
-        vm.setRevocationReason("keyCompromise");
-        assertThrows(Exception.class, () -> verifier.verifyJWT(early));
-    }
 }

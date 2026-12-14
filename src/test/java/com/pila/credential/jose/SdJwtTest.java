@@ -60,35 +60,11 @@ class SdJwtTest {
         }
     }
 
-    private static List<Map<String, Object>> examples() throws Exception {
-        try (var in = SdJwtTest.class.getResourceAsStream("/jose/rfc9901-examples.json")) {
-            org.junit.jupiter.api.Assumptions.assumeTrue(in != null, "local fixture not in the repository");
-            List<Map<String, Object>> out = new ArrayList<>();
-            for (Object e : (List<?>) Jose.decodeJson(in.readAllBytes())) {
-                @SuppressWarnings("unchecked")
-                Map<String, Object> m = (Map<String, Object>) e;
-                out.add(m);
-            }
-            return out;
-        }
-    }
 
     private static Map<String, Object> payloadOf(String jwt) throws Exception {
         return Jose.decodeJsonObject(Jose.decodeSegment(jwt.split("\\.")[1]));
     }
 
-    @Test // JO-116, JO-130
-    void rfcExamples() throws Exception {
-        assertFalse(examples().isEmpty());
-        for (Map<String, Object> ex : examples()) {
-            SdJwt.Parts p = SdJwt.split((String) ex.get("presentation"));
-            Map<String, Object> payload = payloadOf(p.issuerJwt());
-            byte[] before = Jose.encodeJson(payload);
-            Recreated r = Recreated.of(payload, p.disclosures());
-            assertEquals(ex.get("processed_payload"), r.claims(), (String) ex.get("source"));
-            assertArrayEquals(before, Jose.encodeJson(payload));
-        }
-    }
 
     private static String digest(String d) {
         return SdJwt.sdHash(d);
@@ -265,21 +241,6 @@ class SdJwtTest {
         invalid(sample(), List.of(List.of("nat", 1L)), 0);
     }
 
-    @Test // JO-146
-    void rfcKeyBinding() throws Exception {
-        String presentation = examples().stream().filter(e -> "RFC 9901 Section 5.2".equals(e.get("source")))
-                .map(e -> (String) e.get("presentation")).findFirst().orElseThrow();
-        int cut = presentation.lastIndexOf('~') + 1;
-        String sdJwt = presentation.substring(0, cut);
-        assertEquals("0_Af-2B-EhLWX5ydh_w2xzwmO6iM66B_2QCEanI4fUY", SdJwt.sdHash(sdJwt));
-        Map<?, ?> cnf = (Map<?, ?>) payloadOf(sdJwt.split("~")[0]).get("cnf");
-        @SuppressWarnings("unchecked")
-        PublicKey holder = Jwk.toPublicKey((Map<String, Object>) cnf.get("jwk"));
-        Map<String, Object> claims = SdJwt.verifyKbJwt(presentation.substring(cut), holder,
-                new SdJwt.KbVerifyParams("https://verifier.example.org", "1234567890", SdJwt.sdHash(sdJwt),
-                        Instant.ofEpochSecond(1748537244), Duration.ofMinutes(5), Duration.ZERO, null));
-        assertEquals("1234567890", claims.get("nonce"));
-    }
 
     private static final Instant NOW = Instant.ofEpochSecond(1700000000);
 

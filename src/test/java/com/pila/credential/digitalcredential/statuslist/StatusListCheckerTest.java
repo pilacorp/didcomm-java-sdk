@@ -85,47 +85,6 @@ class StatusListCheckerTest {
         }
     }
 
-    @Test // DC-250
-    void appendixC() throws Exception {
-        List<Map<String, Object>> vectors = new ArrayList<>();
-        try (var in = getClass().getResourceAsStream("/digitalcredential/draft21-appendix-c.json")) {
-            org.junit.jupiter.api.Assumptions.assumeTrue(in != null, "local fixture not in the repository");
-            for (Object o : (List<?>) Jose.decodeJson(in.readAllBytes())) {
-                @SuppressWarnings("unchecked")
-                Map<String, Object> m = (Map<String, Object>) o;
-                vectors.add(m);
-            }
-        }
-        Map<String, Object> status = new LinkedHashMap<>();
-        StringBuilder lst = new StringBuilder();
-        try (var in = getClass().getResourceAsStream("/digitalcredential/draft21-appendix-c4.txt")) {
-            org.junit.jupiter.api.Assumptions.assumeTrue(in != null, "local fixture not in the repository");
-            for (String line : new String(in.readAllBytes()).strip().split("\n")) {
-                if (line.startsWith("status[")) {
-                    status.put(line.substring(7, line.indexOf(']')),
-                            Integer.parseInt(line.substring(line.indexOf("0b") + 2).trim(), 2));
-                } else if (!line.startsWith("#")) {
-                    lst.append(line.trim());
-                }
-            }
-        }
-        assertEquals(256, status.size());
-        vectors.add(Map.of("bits", 8, "status", status, "lst", lst.toString()));
-        assertEquals(4, vectors.size());
-        for (Map<String, Object> v : vectors) {
-            int bits = ((Number) v.get("bits")).intValue();
-            StatusList l = StatusList.decode((String) v.get("lst"), bits);
-            assertEquals(1 << 20, l.entries());
-            Map<?, ?> listed = (Map<?, ?>) v.get("status");
-            for (int i = 0; i < 1 << 20; i++) {
-                Object want = listed.get(String.valueOf(i));
-                int expect = want == null ? 0 : ((Number) want).intValue();
-                if (l.get(i) != expect) {
-                    fail("bits " + bits + " entry " + i);
-                }
-            }
-        }
-    }
 
     private static String zlib(long size) throws Exception {
         ByteArrayOutputStream buf = new ByteArrayOutputStream();

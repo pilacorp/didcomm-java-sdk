@@ -52,18 +52,21 @@ public final class VerificationMethodMaterial {
     }
 
     /**
-     * Go ECPubFromVM: publicKeyHex (read as secp256k1, whatever the VM type), then publicKeyJwk (secp256k1, P-256
-     * or P-384), then publicKeyMultibase (P-256 or P-384, curve from the multicodec prefix).
+     * Go ECPubFromVM, except publicKeyJwk (secp256k1, P-256 or P-384) is read before publicKeyHex (read as
+     * secp256k1, whatever the VM type), then publicKeyMultibase (P-256 or P-384, curve from the multicodec prefix).
      */
     public static PublicKey ecPublicKeyFromEntry(VerificationMethodEntry vm) throws Exception {
         if (vm == null) {
             throw new Exception("verification method is nil");
         }
-        if (vm.getPublicKeyHex() != null && !vm.getPublicKeyHex().isEmpty()) {
-            return secp256k1PubFromHex(vm.getPublicKeyHex());
-        }
+        // The key comes from the field VerificationMethodKeyKind.fromEntry judged (JWK first), so the algorithm
+        // check and the signature check use the same key. Go reads publicKeyHex first, which lets a stale hex key
+        // sign tokens whose alg was chosen from the JWK; the two only differ on a VM carrying both.
         if (vm.getPublicKeyJwk() != null) {
             return ecPubFromJwk(vm.getPublicKeyJwk());
+        }
+        if (vm.getPublicKeyHex() != null && !vm.getPublicKeyHex().isEmpty()) {
+            return secp256k1PubFromHex(vm.getPublicKeyHex());
         }
         if (vm.getPublicKeyMultibase() != null && !vm.getPublicKeyMultibase().isEmpty()) {
             return Multikey.decodeEc(vm.getPublicKeyMultibase()).toPublicKey();

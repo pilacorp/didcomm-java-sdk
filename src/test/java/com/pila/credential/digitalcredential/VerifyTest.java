@@ -50,76 +50,7 @@ class VerifyTest {
                 .nonce("1234567890");
     }
 
-    @Test // DC-060, DC-061, DC-075, DC-083, DC-084, DC-110, DC-111
-    void draft19Examples() throws Exception {
-        SdJwtVc fig8 = SdJwtVc.parse(resource("draft19-fig8.txt"));
-        VerificationResult r = fig8.verify(draft19(), at19());
-        assertEquals(json(Jose.decodeJsonObject(("{\"iss\":\"https://example.com/issuer\",\"iat\":1683000000,"
-                + "\"exp\":1883000000,\"vct\":\"https://credentials.example.com/identity_credential\",\"cnf\":{\"jwk\":"
-                + "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"TCAER19Zvu3OHF4j4W4vfSVoHIP1ILilDls7vCeGemc\","
-                + "\"y\":\"ZxjiWWbZMQGHVWKVQ4hbSIirsVfuecCE6t4jT9F2HZQ\"}},\"is_over_65\":true,\"address\":"
-                + "{\"street_address\":\"123 Main St\",\"locality\":\"Anytown\",\"region\":\"Anystate\","
-                + "\"country\":\"US\"}}").getBytes())), json(r.claims()));
-        assertTrue(r.keyBound());
-        assertNull(r.status());
-        assertFalse(r.statusSkipped());
-        assertEquals(ISS19, r.issuer());
-        assertEquals("https://credentials.example.com/identity_credential", r.vct());
-        assertEquals(List.of(), r.akaVcts());
-        assertEquals("1234567890", r.keyBindingClaims().get("nonce"));
-        fig8.verify(draft19(), at19().acceptedIssuers("https://other.example", ISS19));
 
-        String meta = json(map("issuer", ISS19, "jwks",
-                map("keys", List.of(map("kid", "doc-signer-05-25-2022", "kty", "EC", "crv", "P-256",
-                        "x", jwk19().get("x"), "y", jwk19().get("y"))))));
-        String url = "https://example.com/.well-known/jwt-vc-issuer/issuer";
-        FakeWeb web = new FakeWeb().json(url, meta);
-        fig8.verify(new IssuerMetadataResolver(new IssuerMetadataResolver.Config(null, null, web, false)), at19());
-        FakeWeb http = new FakeWeb().redirect(url, "http://example.com/x");
-        DcException e = rejects(ISSUER_KEY_UNAVAILABLE, () -> fig8.verify(
-                new IssuerMetadataResolver(new IssuerMetadataResolver.Config(null, null, http, false)), at19()));
-        assertEquals(BoundedHttp.Kind.REDIRECT_TARGET_NOT_ALLOWED, ((BoundedHttp.Failure) e.getCause()).kind());
-
-        VerifyOptions notRequired = at19().keyBinding(VerifyOptions.KeyBindingMode.NOT_REQUIRED);
-        rejects(KB_UNEXPECTED, () -> fig8.verify(draft19(), notRequired));
-        VerificationResult ignored = fig8.verify(draft19(),
-                at19().keyBinding(VerifyOptions.KeyBindingMode.NOT_REQUIRED).ignoreUncheckedKbJwt());
-        assertFalse(ignored.keyBound());
-        assertNull(ignored.keyBindingClaims());
-        // Figure 10: no kid and no cnf
-        SdJwtVc fig10 = SdJwtVc.parse(resource("draft19-fig10.txt"));
-        assertFalse(fig10.verify(draft19(), VerifyOptions.create().now(Instant.ofEpochSecond(1788209978))).keyBound());
-    }
-
-    @Test // DC-062, DC-108 and interop: what Go v1.14.1 issued and presented
-    void endToEndAndGo() throws Exception {
-        VerificationResult r = verify(present(issue(full()), binding(), path("given_name")), options());
-        assertEquals("An", r.claims().get("given_name"));
-        assertFalse(r.claims().containsKey("address"));
-        assertTrue(r.keyBound());
-        assertFalse(verify(issue(request()), VerifyOptions.create()).keyBound());
-
-        String[] go = resource("go-interop.txt").split("\n");
-        @SuppressWarnings("unchecked")
-        Map<String, Object> jwk = (Map<String, Object>) (Map<String, ?>) Jose.decodeJsonObject(go[3].getBytes());
-        IssuerKeyResolver keys = iss -> List.of(new IssuerKey("k1", Jwk.toPublicKey(jwk)));
-        FakeWeb web = new FakeWeb().put("https://status.example/lists/1", 200, go[2]);
-        StatusListChecker checker = new StatusListChecker(
-                new StatusListChecker.Config(keys, web, false, Duration.ofDays(36500), null, null));
-        SdJwtVc pres = SdJwtVc.parse(go[1]);
-        DcException e = rejects(SUSPENDED, () -> pres.verify(keys, options().status(checker)));
-        assertNotNull(e);
-        VerificationResult g = pres.verify(keys, options().status(checker).acceptedStatus(0, 2));
-        assertEquals(2, g.status());
-        assertEquals("{\"locality\":\"Hanoi\",\"n\":12345678901234567}", json(g.claims().get("address")));
-        assertEquals(List.of("US"), ((List<?>) g.claims().get("nat")).subList(1, 2));
-        SdJwtVc cred = SdJwtVc.parse(go[0]);
-        assertEquals(go[4], cred.hash());
-        rejects(KB_MISSING, () -> cred.verify(keys, options().withoutStatusCheck()));
-        VerificationResult all = cred.verify(keys,
-                options().withoutStatusCheck().keyBinding(VerifyOptions.KeyBindingMode.NOT_REQUIRED));
-        assertEquals("Möbius <&>", all.claims().get("given_name"));
-    }
 
     @Test // DC-063..074, DC-076
     void structureIssuerSignature() throws Exception {

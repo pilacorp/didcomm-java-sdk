@@ -165,15 +165,18 @@ public class ReviewGapsKeyMaterialTest {
 
     /** CM-142 */
     @Test
-    void ecPubFromVmTakesHexFirstWithoutTypeGating() throws Exception {
+    void ecPubFromVmReadsTheJwkBeforeHexWithoutTypeGating() throws Exception {
         VerificationMethodEntry vm = new VerificationMethodEntry();
         vm.setId("a");
         vm.setType("Multikey"); // no type gating
         vm.setPublicKeyHex(SEC);
         vm.setPublicKeyMultibase(MB256);
         vm.setPublicKeyJwk(jwk("EC", "P-256", P256_X, P256_Y));
-        ECPublicKey hexFirst = (ECPublicKey) VerificationMethodMaterial.ecPublicKeyFromEntry(vm);
-        assertEquals(256, hexFirst.getParams().getOrder().bitLength());
+        // Go reads publicKeyHex first; here the JWK wins, the field fromEntry judges, so the alg check and the
+        // signature check cannot use different keys (PR #10 review at d97ed4c, item 1).
+        PublicKey chosen = VerificationMethodMaterial.ecPublicKeyFromEntry(vm);
+        assertEquals(VerificationMethodMaterial.ecPubFromJwk(vm.getPublicKeyJwk()), chosen);
+        assertFalse(chosen.equals(VerificationMethodMaterial.secp256k1PubFromHex(SEC)));
         // kind: a JWK is consulted before publicKeyHex (Go VMIsSecp256k1), so this VM reads as P-256
         assertEquals(VerificationMethodKeyKind.P256, VerificationMethodKeyKind.fromEntry(vm));
         vm.setPublicKeyHex(null);

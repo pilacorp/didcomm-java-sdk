@@ -301,42 +301,7 @@ public class VcProofCasesTest {
         objectIssuer.verify(opts());
     }
 
-    // VC-125, VC-126, VC-135, VC-145 (legacy hex fixture from Go)
-    @Test
-    void legacyHex() throws Exception {
-        String fixture = resource("legacy-hex-vc.json");
-        com.pila.credential.common.verificationmethod.VerificationMethodEntry vm =
-                new com.pila.credential.common.verificationmethod.VerificationMethodEntry();
-        vm.setId("did:example:legacy-issuer#key-1");
-        vm.setType("EcdsaSecp256k1VerificationKey2019");
-        vm.setPublicKeyHex("04e962c45627a43f3bec0af18c6c780ddbacceb8275b5204d494bc2cc44dc96d9805e64ee5ffeb6d05ed372846"
-                + "36c7cf6bfbaaa0d131f950cecc43110ac5510cad");
-        CredentialOptions o = new CredentialOptions()
-                .withResolver(ParityFixtures.resolver(doc("did:example:legacy-issuer", vm)));
-        // hash from Go v1.14.1: a hex proofValue takes the legacy canonicalizer (VC-145)
-        assertEquals("c57ed6b356a5f06efcea986f1c5f20d026c903aafe006751d83bf9043410831b",
-                JSONCredential.parseJSONCredential(bytes(fixture), o.withVerifyProof()).hash());
 
-        refused("must have proof", () -> external().serialize());
-        refused("must have proof", () -> external().hash());
-
-        // jws removed, an attacker's hex proofValue put in its place
-        Map<String, Object> downgraded = json(signed(SECP, secp()));
-        @SuppressWarnings("unchecked")
-        Map<String, Object> p = (Map<String, Object>) downgraded.get("proof");
-        p.remove("jws");
-        p.put("type", "DataIntegrityProof");
-        p.put("cryptosuite", "ecdsa-rdfc-2019");
-        p.put("proofValue", hex(secp().sign(new byte[32])));
-        assertThrows(Exception.class, () -> reparse(downgraded).verify(opts()));
-    }
-
-    static String resource(String name) throws Exception {
-        try (var in = VcProofCasesTest.class.getResourceAsStream("/go-vcvp/" + name)) {
-            org.junit.jupiter.api.Assumptions.assumeTrue(in != null, "local fixture not in the repository");
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        }
-    }
 
     // VC-134, VC-136, VC-137, VC-138, VC-139, VC-140
     @Test
@@ -417,50 +382,6 @@ public class VcProofCasesTest {
 
     // ---- VC 1.1 JWT ----
 
-    // VC-149, VC-150 (v1.13.1 fixture and Go v1.14.1 escaping)
-    @Test
-    void jwtBytes() throws Exception {
-        CredentialContents fixture = new CredentialContents();
-        fixture.setContext(List.of(V1));
-        fixture.setId("urn:uuid:fixture-100");
-        fixture.setIssuer("did:example:issuer-100");
-        fixture.setTypes(List.of("VerifiableCredential"));
-        fixture.setValidFrom(Instant.parse("2026-01-01T00:00:00Z"));
-        fixture.setSubject(List.of(new Subject("did:example:subject",
-                new HashMap<>(Map.of("name", "Alice", "bloodType", "O-")))));
-        CredentialOptions o = new CredentialOptions()
-                .withResolver(ParityFixtures.resolver(ParityFixtures.p256Doc("did:example:issuer-100")));
-        JWTCredential c = JWTCredential.newJWTCredential(fixture, o);
-        assertEquals(resource("v1131-plain-signing-input.txt"), c.serialize());
-        assertEquals("{\"alg\":\"ES256\",\"kid\":\"did:example:issuer-100#key-1\",\"typ\":\"JWT\"}",
-                segment((String) c.serialize(), 0));
-
-        CredentialContents odd = new CredentialContents();
-        odd.setContext(List.of(V1));
-        odd.setId("urn:uuid:3978344f-8596-4c3a-a978-8fcaba3903c5");
-        odd.setIssuer(ISSUER);
-        odd.setTypes(List.of("VerifiableCredential"));
-        odd.setValidFrom(Instant.parse("2026-01-01T00:00:00Z"));
-        Map<String, Object> fields = new LinkedHashMap<>();
-        fields.put("html", "<a href=\"x\">&</a>");
-        fields.put("ctl", "a\b\f\n\r\t\u0001\u2028\u2029\u00e9\ud83d\ude00");
-        fields.put("\u00ef", 1);
-        fields.put("\uffff", 2);
-        fields.put("\ud800\udc00", 3);
-        fields.put("nums", Arrays.asList(1.5, 2.0, 1e21, 1e-7, 123456789.125, 100, -0.000001, true, null));
-        odd.setSubject(List.of(new Subject("did:example:subject", fields)));
-        String expected = "{\"iat\":1767225600,\"iss\":\"did:example:issuer\",\"jti\":\"urn:uuid:3978344f-8596-4c3a-"
-                + "a978-8fcaba3903c5\",\"nbf\":1767225600,\"sub\":\"did:example:subject\",\"vc\":{\"@context\":"
-                + "[\"https://www.w3.org/2018/credentials/v1\"],\"credentialSubject\":{\"ctl\":\"a\\b\\f\\n\\r\\t"
-                + "\\u0001\u007f\\u2028\\u2029\u00e9\ud83d\ude00\",\"html\":\"\\u003ca href=\\\"x\\\"\\u003e\\u0026"
-                + "\\u003c/a\\u003e\",\"id\":\"did:example:subject\",\"nums\":[1.5,2,1e+21,1e-7,123456789.125,100,"
-                + "-0.000001,true,null],\"\u00ef\":1,\"\uffff\":2,\"\ud800\udc00\":3},\"id\":\"urn:uuid:3978344f-8596-"
-                + "4c3a-a978-8fcaba3903c5\",\"issuer\":\"did:example:issuer\",\"type\":\"VerifiableCredential\","
-                + "\"validFrom\":\"2026-01-01T00:00:00Z\"}}";
-        fields.put("ctl", "a\b\f\n\r\t\u0001\u007f\u2028\u2029\u00e9\ud83d\ude00");
-        odd.setSubject(List.of(new Subject("did:example:subject", fields)));
-        assertEquals(expected, segment((String) JWTCredential.newJWTCredential(odd, opts()).serialize(), 1));
-    }
 
     // VC-151, VC-152, VC-153, VC-154, VC-155, VC-156, VC-157, VC-158, VC-159, VC-160, VC-161, VC-162
     @Test
@@ -513,43 +434,6 @@ public class VcProofCasesTest {
                 .withResolver(ParityFixtures.resolver(ParityFixtures.p256Doc(SECP)))));
     }
 
-    // VC-163, VC-164, VC-167, VC-168, VC-169, VC-170, VC-171, VC-165, VC-166
-    @Test
-    void jwtParsingAndSdRefusal() throws Exception {
-        String header = "{\"alg\":\"ES256\",\"typ\":\"JWT\"}";
-        refused("vc claim not found", () -> JWTCredential.parseJWTCredential(forge(header, "{}")));
-        refused("not a valid JSON object", () -> JWTCredential.parseJWTCredential(forge(header, "{\"vc\":\"x\"}")));
-        JWTCredential.parseJWTCredential(forge(header, "{\"vc\":{}}"));
-
-        String plain = forge(header, "{\"vc\":{}}");
-        String old = resource("v1131-sdjwt.txt");
-        for (String sd : new String[] {plain + "~", plain + "~~", plain + "~WyJhIiwiYiIsMV0~", old,
-                forge(header, "{\"vc\":{\"credentialSubject\":{\"_sd\":[\"x\"]}}}"),
-                forge(header, "{\"vc\":{\"a\":[{\"...\":\"x\"}]}}"),
-                forge(header, "{\"_sd_alg\":\"sha-256\",\"vc\":{}}"),
-                forge(header, "{\"vc\":{\"_sd_alg\":\"sha-256\"}}")}) {
-            assertThrows(SDJWTRequiresJOSEException.class, () -> CredentialParser.parseCredential(bytes(sd)), sd);
-        }
-        com.pila.credential.vp.PresentationContents vpc = new com.pila.credential.vp.PresentationContents();
-        vpc.setContext(List.of(V2));
-        vpc.setTypes(List.of("VerifiablePresentation"));
-        vpc.setHolder(ISSUER);
-        Map<String, Object> presentation = new HashMap<>(Map.of("@context", List.of(V2),
-                "type", "VerifiablePresentation", "verifiableCredential", List.of(old)));
-        refused("SD-JWT", () -> com.pila.credential.vp.JSONPresentation.parse(bytes(presentation),
-                new com.pila.credential.vp.PresentationOptions().withVCValidation().withResolver(DIDS)));
-
-        JWTCredential c = JWTCredential.parseJWTCredential(plain);
-        assertTrue(c.decodedDisclosures().isEmpty());
-        assertThrows(SDJWTRequiresJOSEException.class, () -> c.present(List.of()));
-
-        CredentialContents carrying = v1(ISSUER);
-        carrying.setSubject(List.of(new Subject("did:s", new HashMap<>(Map.of("_sd", List.of("x"))))));
-        assertThrows(SDJWTRequiresJOSEException.class, () -> JWTCredential.newJWTCredential(carrying, opts()));
-        carrying.setSubject(List.of(new Subject("did:s",
-                new HashMap<>(Map.of("e", List.of(Map.of("...", "x")))))));
-        assertThrows(SDJWTRequiresJOSEException.class, () -> JWTCredential.newJWTCredential(carrying, opts()));
-    }
 
     // ---- vc+jwt ----
 

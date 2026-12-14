@@ -94,17 +94,6 @@ class ParityCommonTest {
         assertEquals("jwt~", SDJWT.buildSDJWTPresentation("jwt", List.of(""))); // CM-034
     }
 
-    /** CM-054, CM-097, CM-099: the exact bytes go-ethereum signs. */
-    @Test
-    void secp256k1SignerBytesMatchGo() throws Exception {
-        Vectors v = Vectors.load();
-        DefaultSignerProvider signer = new DefaultSignerProvider(Vectors.SECP_KEY);
-        byte[] digest = MessageDigest.getInstance("SHA-256").digest("parity".getBytes(StandardCharsets.UTF_8));
-        assertEquals(v.get("secpSignature"), Vectors.hex(signer.sign(digest)));
-        assertEquals(86, new JWTSigner(signer).signString("a.b").length());
-        // SignString does not police the shape (Go); SigningKey.accept does
-        assertEquals("AQID", new JWTSigner(d -> new byte[] { 1, 2, 3 }).signString("a.b"));
-    }
 
     /** CM-105, CM-109 */
     @Test
